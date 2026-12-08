@@ -58,7 +58,7 @@ services:
       DB_USERNAME: root
       DB_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
       JWT_SECRET: "${JWT_SECRET}"
-    command: sh -c "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8001"
+    command: sh -c "php artisan migrate --force && apache2-foreground"
     depends_on:
       mysql:
         condition: service_healthy
@@ -112,7 +112,7 @@ services:
       DB_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
       ORDENES_INTERNAL_KEY: "${ORDENES_INTERNAL_KEY}"
       MS_PRODUCTOS_URL: "http://ms-productos:8002"
-    command: sh -c "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8004"
+    command: sh -c "php artisan migrate --force && apache2-foreground"
     depends_on:
       mysql:
         condition: service_healthy
@@ -140,6 +140,16 @@ services:
       - ms-productos
       - ms-proveedores
       - ms-inventario
+    networks:
+      - sisinv-net
+
+  frontend:
+    build: ./frontend
+    container_name: sisinv-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - api-gateway
     networks:
       - sisinv-net
 
