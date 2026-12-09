@@ -81,6 +81,11 @@ app.post(ruta, async (req, res) => {
     res.status(201).json(leerOrden(id));
 });
 
+app.get(ruta, (req, res) => {
+    const filas = db.prepare('SELECT * FROM ordenes ORDER BY rowid DESC').all();
+    res.json(filas.map(o => ({ ...o, detalles: JSON.parse(o.detalles) })));
+});
+
 app.get(ruta + '/:id', (req, res) => res.json(leerOrden(req.params.id)));
 
 app.post(ruta + '/:id/recepciones', async (req, res) => {
