@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc
+  namespace: sisinv
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: sisinv
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mysql }
+  template:
+    metadata:
+      labels: { app: mysql }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports: [{ containerPort: 3306 }]
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD }
+          volumeMounts:
+            - { name: mysql-storage, mountPath: /var/lib/mysql }
+            - { name: init-sql, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: mysql-storage
+          persistentVolumeClaim: { claimName: mysql-pvc }
+        - name: init-sql
+          configMap: { name: mysql-initdb }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: sisinv
+spec:
+  selector: { app: mysql }
+  ports: [{ port: 3306, targetPort: 3306 }]

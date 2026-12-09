@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-productos
+  namespace: sisinv
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ms-productos }
+  template:
+    metadata:
+      labels: { app: ms-productos }
+    spec:
+      containers:
+        - name: ms-productos
+          image: sisinv-proyecto-ms-productos:latest
+          imagePullPolicy: Never
+          ports: [{ containerPort: 8002 }]
+          env:
+            - { name: DB_HOST, value: "mysql" }
+            - { name: DB_PORT, value: "3306" }
+            - { name: DB_NAME, value: "db_productos" }
+            - { name: DB_USER, value: "root" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-productos
+  namespace: sisinv
+spec:
+  selector: { app: ms-productos }
+  ports: [{ port: 8002, targetPort: 8002 }]

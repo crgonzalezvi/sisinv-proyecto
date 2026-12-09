@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-usuarios
+  namespace: sisinv
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ms-usuarios }
+  template:
+    metadata:
+      labels: { app: ms-usuarios }
+    spec:
+      containers:
+        - name: ms-usuarios
+          image: sisinv-proyecto-ms-usuarios:latest
+          imagePullPolicy: Never
+          command: ["sh", "-c", "php artisan migrate --force && apache2-foreground"]
+          ports: [{ containerPort: 8001 }]
+          env:
+            - { name: APP_ENV, value: "local" }
+            - { name: APP_DEBUG, value: "true" }
+            - { name: APP_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: USUARIOS_APP_KEY } } }
+            - { name: DB_CONNECTION, value: "mysql" }
+            - { name: DB_HOST, value: "mysql" }
+            - { name: DB_PORT, value: "3306" }
+            - { name: DB_DATABASE, value: "db_usuarios" }
+            - { name: DB_USERNAME, value: "root" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-usuarios
+  namespace: sisinv
+spec:
+  selector: { app: ms-usuarios }
+  ports: [{ port: 8001, targetPort: 8001 }]

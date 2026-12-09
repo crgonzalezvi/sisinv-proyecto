@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-inventario
+  namespace: sisinv
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ms-inventario }
+  template:
+    metadata:
+      labels: { app: ms-inventario }
+    spec:
+      containers:
+        - name: ms-inventario
+          image: sisinv-proyecto-ms-inventario:latest
+          imagePullPolicy: Never
+          command: ["sh", "-c", "php artisan migrate --force && apache2-foreground"]
+          ports: [{ containerPort: 8004 }]
+          env:
+            - { name: APP_ENV, value: "local" }
+            - { name: APP_DEBUG, value: "true" }
+            - { name: APP_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: INVENTARIO_APP_KEY } } }
+            - { name: DB_CONNECTION, value: "mysql" }
+            - { name: DB_HOST, value: "mysql" }
+            - { name: DB_PORT, value: "3306" }
+            - { name: DB_DATABASE, value: "db_inventario" }
+            - { name: DB_USERNAME, value: "root" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
+            - { name: ORDENES_INTERNAL_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: ORDENES_INTERNAL_KEY } } }
+            - { name: MS_PRODUCTOS_URL, value: "http://ms-productos:8002" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-inventario
+  namespace: sisinv
+spec:
+  selector: { app: ms-inventario }
+  ports: [{ port: 8004, targetPort: 8004 }]
