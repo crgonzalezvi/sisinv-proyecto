@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\IdentificaUsuario;
 use App\Services\InventarioService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
@@ -13,6 +14,8 @@ use Illuminate\Validation\Rule;
 
 class InventarioController extends Controller
 {
+    use IdentificaUsuario;
+
     public function __construct(private readonly InventarioService $inventario)
     {
     }
@@ -404,13 +407,5 @@ class InventarioController extends Controller
         }
 
         return null;
-    }
-
-    /** Usuario que origina la peticion: lo informa el gateway tras validar el JWT. */
-    private function usuario(Request $request): ?string
-    {
-        $id = $request->header('X-Usuario-Id');
-
-        return is_string($id) && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $id) ? strtolower($id) : null;
     }
 }

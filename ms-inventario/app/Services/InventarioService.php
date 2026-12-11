@@ -108,7 +108,7 @@ class InventarioService
         $saldo = $disponible + $delta;
 
         if ($saldo < 0) {
-            throw new StockInsuficienteException($disponible, -$delta);
+            throw new StockInsuficienteException($disponible, -$delta, $filtro['producto_id']);
         }
 
         DB::table('existencias')->where($filtro)->update(['cantidad' => $saldo, 'updated_at' => now()]);
