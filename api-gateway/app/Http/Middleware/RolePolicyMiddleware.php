@@ -21,6 +21,10 @@ class RolePolicyMiddleware
     /** Peticiones "METODO servicio/ruta" (admite *) que un operador puede hacer ademas de las de lectura. */
     private const OPERADOR_ESCRITURA = [
         'POST inventario/entradas',
+        'POST inventario/salidas',
+        'POST inventario/devoluciones',
+        'POST inventario/traslados',
+        'POST inventario/traslados/*',
         'POST ordenes/*/recepciones',
     ];
 

@@ -42,7 +42,7 @@ async function solicitar(url, req, cuerpo) {
     }
     const respuesta = await fetch(url, {
         method: cuerpo ? 'POST' : 'GET',
-        headers: { ...(cuerpo && { 'X-Ordenes-Key': process.env.ORDENES_INTERNAL_KEY }), Authorization: req.get('authorization'), Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: { ...(cuerpo && { 'X-Ordenes-Key': process.env.ORDENES_INTERNAL_KEY }), Authorization: req.get('authorization'), ...(req.get('x-usuario-id') && { 'X-Usuario-Id': req.get('x-usuario-id') }), Accept: 'application/json', 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(5000),
         body: cuerpo && JSON.stringify(cuerpo),
     });
