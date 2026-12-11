@@ -19,6 +19,7 @@ spec:
           env:
             - { name: APP_ENV, value: "local" }
             - { name: APP_DEBUG, value: "true" }
+            - { name: SESSION_DRIVER, value: "array" }
             - { name: APP_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: GATEWAY_APP_KEY } } }
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
             - { name: MS_USUARIOS_URL, value: "http://ms-usuarios:8001" }

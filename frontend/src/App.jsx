@@ -47,7 +47,6 @@ export default function App() {
 
   // Auth
   const [nombreCompleto, setNombreCompleto] = useState('');
-  const [rolId, setRolId] = useState('1');
   const [email, setEmail] = useState('crgonzalezvi@unal.edu.co');
   const [password, setPassword] = useState('password123');
   const [authError, setAuthError] = useState('');
@@ -97,7 +96,7 @@ export default function App() {
       const path = authMode === 'login' ? '/api/usuarios/login' : '/api/usuarios/registro';
       const payload = authMode === 'login'
         ? { email, password }
-        : { nombre_completo: nombreCompleto, email, password, rol_id: Number(rolId) };
+        : { nombre_completo: nombreCompleto, email, password };
 
       const data = await apiFetch(path, { method: 'POST', body: JSON.stringify(payload) });
       const jwt = data?.access_token || data?.token;
@@ -255,13 +254,6 @@ export default function App() {
               <div className="field">
                 <label>Nombre completo</label>
                 <input value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label>Rol</label>
-                <select value={rolId} onChange={(e) => setRolId(e.target.value)}>
-                  <option value="1">Administrador (Rol 1)</option>
-                  <option value="2">Operador (Rol 2)</option>
-                </select>
               </div>
             </>
           )}

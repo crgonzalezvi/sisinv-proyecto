@@ -27,6 +27,7 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_KEY: "${GATEWAY_APP_KEY}"
+      SESSION_DRIVER: array
       JWT_SECRET: "${JWT_SECRET}"
       MS_USUARIOS_URL: "http://ms-usuarios:8001"
       MS_PRODUCTOS_URL: "http://ms-productos:8002"
@@ -51,6 +52,8 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_KEY: "${USUARIOS_APP_KEY}"
+      LOG_CHANNEL: stderr
+      FRONTEND_URL: "http://localhost:3000"
       DB_CONNECTION: mysql
       DB_HOST: mysql
       DB_PORT: 3306

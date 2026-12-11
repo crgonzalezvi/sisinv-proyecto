@@ -12,6 +12,9 @@ class User extends Authenticatable implements JWTSubject
 {
     use HasFactory, Notifiable, HasUuids; 
 
+    public const ROL_ADMIN = 1;
+    public const ROL_OPERADOR = 2;
+
     protected $fillable = [
         'nombre_completo',
         'email',
