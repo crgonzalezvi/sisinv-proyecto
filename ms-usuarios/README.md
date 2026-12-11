@@ -1,3 +1,47 @@
+# ms-usuarios — autenticación y roles
+
+Microservicio de usuarios de SisInv. Emite los JWT (HS256, 60 min) que valida el API Gateway.
+
+## Roles
+
+| `rol_id` | Rol | Permisos |
+|---|---|---|
+| 1 | Administrador | Acceso total, incluida la gestión de usuarios. |
+| 2 | Operador de bodega | Consulta todo, registra entradas de stock y recepciones de órdenes de compra. Cualquier otra escritura queda prohibida. |
+
+La política vive en `api-gateway/app/Http/Middleware/RolePolicyMiddleware.php`. El registro público (`POST /usuarios/registro`) siempre crea operadores.
+
+## Endpoints (vía gateway: `/api/usuarios/...`)
+
+| Método y ruta | Acceso |
+|---|---|
+| `POST registro`, `POST login` | Públicos |
+| `POST recuperar-password`, `POST restablecer-password` | Públicos (límite de 5 por minuto y correo) |
+| `GET me`, `POST logout`, `POST cambiar-password` | Cualquier usuario autenticado |
+| `GET /`, `POST /`, `GET {id}`, `PATCH {id}`, `DELETE {id}` | Solo administrador |
+
+## Crear el primer administrador
+
+En una instalación nueva no hay administradores, porque el registro solo crea operadores:
+
+```bash
+docker compose exec ms-usuarios php artisan usuarios:crear-admin correo@ejemplo.com --nombre="Nombre Apellido" --password=ClaveSegura123
+```
+
+Si el correo ya existe, el comando lo promueve a administrador.
+
+## Recuperación de contraseña
+
+No hay servidor de correo: el enlace de recuperación se escribe en el log del contenedor
+(`docker compose logs ms-usuarios`). Apunta a `FRONTEND_URL/restablecer-password?token=...&email=...`.
+
+## Limitaciones conocidas
+
+- El gateway y los demás servicios validan el JWT sin estado: tras un `logout`, un cambio de rol o una baja, el token anterior sigue siendo aceptado por ellos hasta que expire (60 min). `ms-usuarios` sí lo rechaza de inmediato.
+- Aún no hay pantallas en el frontend para recuperar la contraseña ni para gestionar usuarios.
+
+---
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 <p align="center">
