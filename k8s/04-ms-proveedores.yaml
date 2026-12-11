@@ -30,6 +30,7 @@ spec:
           env:
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
             - { name: MS_PRODUCTOS_URL, value: "http://ms-productos:8002" }
+            - { name: DATABASE_URL, value: "sqlite:////app/data/proveedores.sqlite" }
           volumeMounts:
             - { name: proveedores-storage, mountPath: /app/data }
       volumes:

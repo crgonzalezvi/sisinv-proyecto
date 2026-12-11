@@ -91,6 +91,7 @@ services:
     environment:
       JWT_SECRET: "${JWT_SECRET}"
       MS_PRODUCTOS_URL: "http://ms-productos:8002"
+      DATABASE_URL: "sqlite:////app/data/proveedores.sqlite"
     volumes:
       - proveedores_data:/app/data
     networks:
