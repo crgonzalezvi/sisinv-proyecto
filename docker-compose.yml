@@ -52,6 +52,8 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_KEY: "${USUARIOS_APP_KEY}"
+      LOG_CHANNEL: stderr
+      FRONTEND_URL: "http://localhost:3000"
       DB_CONNECTION: mysql
       DB_HOST: mysql
       DB_PORT: 3306
