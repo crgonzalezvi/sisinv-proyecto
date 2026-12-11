@@ -2,9 +2,11 @@ import os
 from dotenv import load_dotenv
 load_dotenv()
 import re
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import jwt
+import requests
 from flask import Flask, request
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +15,8 @@ app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", "sqlite:///proveedores.sqlite")
 db = SQLAlchemy(app)
 RUTA = "/api/proveedores"
+MS_PRODUCTOS_URL = os.getenv("MS_PRODUCTOS_URL", "http://127.0.0.1:8002").rstrip("/")
+TIMEOUT_PRODUCTOS = 5
 CAMPOS = ("identificacion_tributaria", "razon_social", "contacto", "correo", "telefono", "direccion")
 
 
@@ -28,6 +32,18 @@ class Proveedor(db.Model):
 
     def json(self):
         return {campo: getattr(self, campo) for campo in ("id", *CAMPOS, "activo")}
+
+
+class ProveedorProducto(db.Model):
+    """Relacion N:M entre proveedores y productos. `producto_id` es una referencia logica a ms-productos."""
+    __tablename__ = "proveedor_producto"
+
+    proveedor_id = db.Column(db.String(36), db.ForeignKey("proveedor.id"), primary_key=True)
+    producto_id = db.Column(db.String(36), primary_key=True)
+    creado_en = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    def json(self):
+        return {"producto_id": self.producto_id, "creado_en": self.creado_en.isoformat()}
 
 
 with app.app_context():
@@ -50,7 +66,7 @@ def verificar_acceso():
         datos = jwt.decode(auth.token, clave, algorithms=["HS256"], options={"require": ["exp", "sub"]})
     except jwt.InvalidTokenError:
         return error("NO_AUTENTICADO", "Token inválido o vencido.", 401)
-    if request.method in {"POST", "PATCH", "DELETE"} and str(datos.get("rol_id")) != "1":
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and str(datos.get("rol_id")) != "1":
         return error("SIN_PERMISO", "Se requiere el rol de administrador.", 403)
 
 
@@ -62,7 +78,12 @@ def no_encontrado(_):
 @app.get(RUTA)
 def listar():
     buscar = request.args.get("buscar", "").strip()
+    producto_id = request.args.get("producto_id", "").strip()
     consulta = db.select(Proveedor).where(Proveedor.activo.is_(True))
+    if producto_id:
+        consulta = consulta.where(
+            Proveedor.id.in_(db.select(ProveedorProducto.proveedor_id).where(ProveedorProducto.producto_id == producto_id))
+        )
     if buscar:
         consulta = consulta.where(
             Proveedor.razon_social.contains(buscar, autoescape=True)
@@ -109,6 +130,70 @@ def guardar(identificador=None):
 def dar_de_baja(identificador):
     proveedor = db.get_or_404(Proveedor, identificador)
     proveedor.activo = False
+    db.session.commit()
+    return "", 204
+
+
+def validar_producto(producto_id):
+    """Comprueba en ms-productos que el producto exista y este activo. Devuelve (None, respuesta_de_error) si falla."""
+    try:
+        respuesta = requests.get(
+            f"{MS_PRODUCTOS_URL}/api/productos/{producto_id}",
+            headers={"Accept": "application/json"},
+            timeout=TIMEOUT_PRODUCTOS,
+        )
+    except requests.RequestException:
+        return error("SERVICIO_NO_DISPONIBLE", "No se pudo consultar el servicio de productos.", 503)
+    if respuesta.status_code == 404:
+        return error("PRODUCTO_NO_EXISTE", "El producto indicado no existe.", 422)
+    if not respuesta.ok:
+        return error("SERVICIO_NO_DISPONIBLE", "El servicio de productos respondió con un error.", 502)
+    if not respuesta.json().get("activo", True):
+        return error("PRODUCTO_INACTIVO", "El producto está dado de baja.", 422)
+    return None
+
+
+@app.get(RUTA + "/<identificador>/productos")
+def listar_productos(identificador):
+    proveedor = db.get_or_404(Proveedor, identificador)
+    asociaciones = db.session.scalars(
+        db.select(ProveedorProducto).where(ProveedorProducto.proveedor_id == proveedor.id).order_by(ProveedorProducto.creado_en)
+    )
+    return [a.json() for a in asociaciones]
+
+
+@app.post(RUTA + "/<identificador>/productos")
+def asociar_producto(identificador):
+    proveedor = db.get_or_404(Proveedor, identificador)
+    datos = request.get_json(silent=True)
+    producto_id = datos.get("producto_id") if isinstance(datos, dict) else None
+    if not isinstance(producto_id, str) or not producto_id.strip():
+        return error("DATOS_INVALIDOS", "Falta el campo producto_id.", 400)
+    producto_id = producto_id.strip()
+    if not proveedor.activo:
+        return error("PROVEEDOR_INACTIVO", "El proveedor está dado de baja.", 409)
+    if db.session.get(ProveedorProducto, (proveedor.id, producto_id)):
+        return error("DUPLICADO", "El producto ya está asociado a este proveedor.", 409)
+    fallo = validar_producto(producto_id)
+    if fallo:
+        return fallo
+    asociacion = ProveedorProducto(proveedor_id=proveedor.id, producto_id=producto_id)
+    db.session.add(asociacion)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error("DUPLICADO", "El producto ya está asociado a este proveedor.", 409)
+    return asociacion.json(), 201
+
+
+@app.delete(RUTA + "/<identificador>/productos/<producto_id>")
+def desasociar_producto(identificador, producto_id):
+    proveedor = db.get_or_404(Proveedor, identificador)
+    asociacion = db.session.get(ProveedorProducto, (proveedor.id, producto_id))
+    if not asociacion:
+        return error("RECURSO_NO_ENCONTRADO", "El producto no está asociado a este proveedor.", 404)
+    db.session.delete(asociacion)
     db.session.commit()
     return "", 204
 

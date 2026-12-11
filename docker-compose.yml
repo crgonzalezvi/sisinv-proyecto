@@ -90,6 +90,7 @@ services:
       - "8003:8003"
     environment:
       JWT_SECRET: "${JWT_SECRET}"
+      MS_PRODUCTOS_URL: "http://ms-productos:8002"
     volumes:
       - proveedores_data:/app/data
     networks:
