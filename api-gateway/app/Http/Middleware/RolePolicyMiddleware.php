@@ -23,6 +23,8 @@ class RolePolicyMiddleware
         'POST inventario/entradas',
         'POST inventario/salidas',
         'POST inventario/devoluciones',
+        'POST inventario/traslados',
+        'POST inventario/traslados/*',
         'POST ordenes/*/recepciones',
     ];
 
