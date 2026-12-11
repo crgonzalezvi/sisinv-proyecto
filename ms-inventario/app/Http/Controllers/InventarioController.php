@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\InventarioService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,6 +11,10 @@ use Illuminate\Support\Facades\Http;
 
 class InventarioController extends Controller
 {
+    public function __construct(private readonly InventarioService $inventario)
+    {
+    }
+
     public function crearBodega(Request $request): JsonResponse
     {
         $datos = $request->validate(['nombre' => 'required|string|max:255|unique:bodegas']);
@@ -26,23 +31,16 @@ class InventarioController extends Controller
             'cantidad' => 'required|integer|min:1|max:2147483647',
         ]);
 
-        try {
-            $producto = Http::baseUrl(config('services.productos.url'))->timeout(3)
-                ->get('/api/productos/'.$datos['producto_id']);
-        } catch (ConnectionException) {
-            return response()->json(['error' => 'Productos no responde.'], 503);
+        if ($error = $this->verificarProducto($datos['producto_id'])) {
+            return $error;
         }
 
-        if ($producto->notFound()) {
-            return response()->json(['error' => 'El producto no existe.'], 422);
-        }
-        if (! $producto->successful()) {
-            return response()->json(['error' => 'No se pudo verificar el producto.'], 502);
-        }
+        $resultado = $this->inventario->mover(
+            $datos['bodega_id'], $datos['producto_id'], $datos['cantidad'],
+            InventarioService::ENTRADA, usuario: $this->usuario($request),
+        );
 
-        $id = DB::table('entradas')->insertGetId($datos);
-
-        return response()->json(['id' => $id] + $datos, 201);
+        return response()->json(['id' => $resultado['movimiento_id']] + $datos + ['saldo' => $resultado['saldo']], 201);
     }
 
     public function recibirOrden(Request $request): JsonResponse
@@ -58,7 +56,7 @@ class InventarioController extends Controller
             'detalles.*.cantidad' => 'required|integer|min:1|max:2147483647',
         ]);
 
-        return DB::transaction(function () use ($datos) {
+        return DB::transaction(function () use ($datos, $request) {
             $recepcion = [
                 'orden_id' => $datos['orden_id'],
                 'bodega_id' => $datos['bodega_id'],
@@ -69,12 +67,16 @@ class InventarioController extends Controller
                 return response()->json(['orden_id' => $datos['orden_id']]);
             }
 
-            foreach ($datos['detalles'] as $detalle) {
-                DB::table('entradas')->insert([
-                    'bodega_id' => $datos['bodega_id'],
-                    'producto_id' => $detalle['producto_id'],
-                    'cantidad' => $detalle['cantidad'],
-                ]);
+            // Se ordena por producto para bloquear siempre en el mismo orden y evitar deadlocks entre recepciones.
+            $detalles = collect($datos['detalles'])->sortBy('producto_id');
+            foreach ($detalles as $detalle) {
+                $this->inventario->mover(
+                    $datos['bodega_id'], $detalle['producto_id'], $detalle['cantidad'],
+                    InventarioService::ENTRADA,
+                    motivo: 'Recepción de orden de compra',
+                    referencia: 'orden:' . $datos['orden_id'],
+                    usuario: $this->usuario($request),
+                );
             }
 
             return response()->json(['orden_id' => $datos['orden_id']], 201);
@@ -85,8 +87,8 @@ class InventarioController extends Controller
     {
         abort_unless(DB::table('bodegas')->where('id', $bodega)->exists(), 404, 'Bodega no encontrada.');
 
-        $cantidad = DB::table('entradas')->where('bodega_id', $bodega)
-            ->where('producto_id', $producto)->sum('cantidad');
+        $cantidad = DB::table('existencias')->where('bodega_id', $bodega)
+            ->where('producto_id', $producto)->value('cantidad');
 
         return response()->json(['bodega_id' => $bodega, 'producto_id' => $producto, 'stock' => (int) $cantidad]);
     }
@@ -95,30 +97,60 @@ class InventarioController extends Controller
     {
         abort_unless(DB::table('bodegas')->where('id', $bodega)->exists(), 404, 'Bodega no encontrada.');
 
-        $entradas = DB::table('entradas')
+        $movimientos = DB::table('movimientos')
             ->where('bodega_id', $bodega)
             ->where('producto_id', $producto)
             ->orderBy('id')
-            ->get();
-
-        $saldo = 0;
-        $movimientos = $entradas->map(function ($e) use (&$saldo) {
-            $saldo += (int) $e->cantidad;
-            return [
-                'id' => $e->id,
-                'bodega_id' => $e->bodega_id,
-                'producto_id' => $e->producto_id,
-                'tipo_movimiento' => 'ENTRADA',
-                'cantidad_delta' => (int) $e->cantidad,
-                'saldo_posterior' => $saldo,
-            ];
-        });
+            ->get()
+            ->map(fn ($m) => [
+                'id' => $m->id,
+                'bodega_id' => $m->bodega_id,
+                'producto_id' => $m->producto_id,
+                'tipo_movimiento' => $m->tipo,
+                'cantidad_delta' => (int) $m->cantidad_delta,
+                'saldo_posterior' => (int) $m->saldo_posterior,
+                'motivo' => $m->motivo,
+                'referencia' => $m->referencia,
+                'usuario_id' => $m->usuario_id,
+                'fecha' => $m->created_at,
+            ]);
 
         return response()->json([
             'bodega_id' => $bodega,
             'producto_id' => $producto,
-            'saldo_actual' => $saldo,
+            'saldo_actual' => (int) ($movimientos->last()['saldo_posterior'] ?? 0),
             'movimientos' => $movimientos,
         ]);
+    }
+
+    /** Comprueba en ms-productos que el producto exista. Devuelve la respuesta de error, o null si todo esta bien. */
+    private function verificarProducto(string $productoId): ?JsonResponse
+    {
+        try {
+            $producto = Http::baseUrl(config('services.productos.url'))->timeout(3)
+                ->get('/api/productos/' . $productoId);
+        } catch (ConnectionException) {
+            return response()->json(['error' => 'Productos no responde.'], 503);
+        }
+
+        if ($producto->notFound()) {
+            return response()->json(['error' => 'El producto no existe.'], 422);
+        }
+        if (! $producto->successful()) {
+            return response()->json(['error' => 'No se pudo verificar el producto.'], 502);
+        }
+        if ($producto->json('activo') === false) {
+            return response()->json(['error' => 'El producto está dado de baja.'], 422);
+        }
+
+        return null;
+    }
+
+    /** Usuario que origina la peticion: lo informa el gateway tras validar el JWT. */
+    private function usuario(Request $request): ?string
+    {
+        $id = $request->header('X-Usuario-Id');
+
+        return is_string($id) && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $id) ? strtolower($id) : null;
     }
 }
