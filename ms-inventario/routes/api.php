@@ -4,7 +4,14 @@ use App\Http\Controllers\InventarioController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('inventario')->controller(InventarioController::class)->group(function () {
+    Route::get('bodegas', 'listarBodegas');
     Route::post('bodegas', 'crearBodega');
+    Route::get('bodegas/{bodega}', 'mostrarBodega')->whereNumber('bodega');
+    Route::patch('bodegas/{bodega}', 'renombrarBodega')->whereNumber('bodega');
+    Route::delete('bodegas/{bodega}', 'eliminarBodega')->whereNumber('bodega');
+    Route::get('bodegas/{bodega}/stock', 'stockDeBodega')->whereNumber('bodega');
+    Route::get('productos/{producto}/stock', 'stockPorProducto')->whereUuid('producto');
+    Route::get('movimientos', 'movimientos');
     Route::post('recepciones', 'recibirOrden');
     Route::post('entradas', 'registrarEntrada');
     Route::post('salidas', 'registrarSalida');

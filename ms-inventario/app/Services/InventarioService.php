@@ -25,6 +25,11 @@ class InventarioService
     public const TRASLADO_ENTRADA = 'TRASLADO_ENTRADA';
     public const TRASLADO_REVERSO = 'TRASLADO_REVERSO';
 
+    public const TIPOS = [
+        self::ENTRADA, self::SALIDA, self::AJUSTE, self::DEVOLUCION_CLIENTE, self::DEVOLUCION_PROVEEDOR,
+        self::TRASLADO_SALIDA, self::TRASLADO_ENTRADA, self::TRASLADO_REVERSO,
+    ];
+
     private const INTENTOS_POR_DEADLOCK = 3;
 
     /**
