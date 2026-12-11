@@ -12,6 +12,9 @@ Route::prefix('inventario')->controller(InventarioController::class)->group(func
     Route::post('devoluciones', 'registrarDevolucion');
     Route::get('bodegas/{bodega}/productos/{producto}/stock', 'stock')
         ->whereNumber('bodega')->whereUuid('producto');
+    Route::put('bodegas/{bodega}/productos/{producto}/stock-minimo', 'fijarStockMinimo')
+        ->whereNumber('bodega')->whereUuid('producto');
+    Route::get('alertas', 'alertas');
     Route::get('bodegas/{bodega}/productos/{producto}/kardex', 'kardex')
     ->whereNumber('bodega')->whereUuid('producto');
 });
