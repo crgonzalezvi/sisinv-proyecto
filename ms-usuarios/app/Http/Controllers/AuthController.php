@@ -14,7 +14,7 @@ class AuthController extends Controller
         $validator = Validator::make($request->all(), [
             'nombre_completo' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|min:6',
+            'password' => 'required|string|min:8',
         ]);
 
         if ($validator->fails()) {
@@ -25,7 +25,8 @@ class AuthController extends Controller
             'nombre_completo' => $request->nombre_completo,
             'email' => $request->email,
             'password' => Hash::make($request->password),
-            'rol_id' => $request->rol_id ?? 2,
+            // El registro publico siempre crea operadores: los administradores los asigna otro administrador.
+            'rol_id' => User::ROL_OPERADOR,
         ]);
 
         $token = auth('api')->login($user);
@@ -39,7 +40,7 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        $credentials = $request->only('email', 'password');
+        $credentials = $request->only('email', 'password') + ['activo' => true];
 
         if (!$token = auth('api')->attempt($credentials)) {
             return response()->json(['error' => 'Credenciales inválidas'], 401);
