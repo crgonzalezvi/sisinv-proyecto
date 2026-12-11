@@ -40,6 +40,13 @@ class GatewayController extends Controller
                 $headers['Authorization'] = $request->header('Authorization');
             }
 
+            // Identidad ya validada por JwtAuthMiddleware. Las cabeceras se arman desde cero, asi que un
+            // cliente no puede inyectar su propio X-Usuario-*: los servicios pueden confiar en estos valores.
+            if ($claims = $request->attributes->get('jwt')) {
+                $headers['X-Usuario-Id'] = (string) $claims['sub'];
+                $headers['X-Usuario-Rol'] = (string) ($claims['rol_id'] ?? '');
+            }
+
             $response = Http::withHeaders($headers)
                 ->send($request->method(), $url, [
                     'query' => $request->query(),
