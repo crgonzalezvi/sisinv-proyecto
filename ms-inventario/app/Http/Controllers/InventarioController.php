@@ -43,6 +43,73 @@ class InventarioController extends Controller
         return response()->json(['id' => $resultado['movimiento_id']] + $datos + ['saldo' => $resultado['saldo']], 201);
     }
 
+    public function registrarSalida(Request $request): JsonResponse
+    {
+        $datos = $request->validate([
+            'bodega_id' => 'required|integer|exists:bodegas,id',
+            'producto_id' => 'required|uuid',
+            'cantidad' => 'required|integer|min:1|max:2147483647',
+            'motivo' => 'nullable|string|max:255',
+        ]);
+
+        $resultado = $this->inventario->mover(
+            $datos['bodega_id'], $datos['producto_id'], -$datos['cantidad'],
+            InventarioService::SALIDA, $datos['motivo'] ?? null, usuario: $this->usuario($request),
+        );
+
+        return response()->json($this->respuestaMovimiento($datos, $resultado), 201);
+    }
+
+    /** Ajuste por conteo fisico: `cantidad_real` es el saldo que debe quedar. */
+    public function registrarAjuste(Request $request): JsonResponse
+    {
+        $datos = $request->validate([
+            'bodega_id' => 'required|integer|exists:bodegas,id',
+            'producto_id' => 'required|uuid',
+            'cantidad_real' => 'required|integer|min:0|max:2147483647',
+            'motivo' => 'required|string|max:255',
+        ]);
+
+        $existe = DB::table('existencias')
+            ->where(['bodega_id' => $datos['bodega_id'], 'producto_id' => $datos['producto_id']])->exists();
+        if (! $existe && $datos['cantidad_real'] > 0 && ($error = $this->verificarProducto($datos['producto_id']))) {
+            return $error;
+        }
+
+        $resultado = $this->inventario->ajustarA(
+            $datos['bodega_id'], $datos['producto_id'], $datos['cantidad_real'], $datos['motivo'], $this->usuario($request),
+        );
+
+        return response()->json($this->respuestaMovimiento($datos, $resultado), 201);
+    }
+
+    /** Devolucion de un cliente (reingresa stock) o hacia un proveedor (descuenta stock). */
+    public function registrarDevolucion(Request $request): JsonResponse
+    {
+        $datos = $request->validate([
+            'tipo' => 'required|in:CLIENTE,PROVEEDOR',
+            'bodega_id' => 'required|integer|exists:bodegas,id',
+            'producto_id' => 'required|uuid',
+            'cantidad' => 'required|integer|min:1|max:2147483647',
+            'motivo' => 'required|string|max:255',
+            'referencia' => 'nullable|string|max:80',
+        ]);
+
+        $deCliente = $datos['tipo'] === 'CLIENTE';
+        if ($deCliente && ($error = $this->verificarProducto($datos['producto_id']))) {
+            return $error;
+        }
+
+        $resultado = $this->inventario->mover(
+            $datos['bodega_id'], $datos['producto_id'],
+            $deCliente ? $datos['cantidad'] : -$datos['cantidad'],
+            $deCliente ? InventarioService::DEVOLUCION_CLIENTE : InventarioService::DEVOLUCION_PROVEEDOR,
+            $datos['motivo'], $datos['referencia'] ?? null, $this->usuario($request),
+        );
+
+        return response()->json($this->respuestaMovimiento($datos, $resultado), 201);
+    }
+
     public function recibirOrden(Request $request): JsonResponse
     {
         $clave = config('services.ordenes.clave');
@@ -121,6 +188,14 @@ class InventarioController extends Controller
             'saldo_actual' => (int) ($movimientos->last()['saldo_posterior'] ?? 0),
             'movimientos' => $movimientos,
         ]);
+    }
+
+    private function respuestaMovimiento(array $datos, array $resultado): array
+    {
+        return ['id' => $resultado['movimiento_id']] + $datos + [
+            'saldo' => $resultado['saldo'],
+            'alerta_stock_bajo' => $resultado['alerta'],
+        ];
     }
 
     /** Comprueba en ms-productos que el producto exista. Devuelve la respuesta de error, o null si todo esta bien. */

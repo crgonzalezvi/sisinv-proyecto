@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\SinCambiosException;
 use App\Exceptions\StockInsuficienteException;
 use Illuminate\Support\Facades\DB;
 
@@ -50,36 +51,79 @@ class InventarioService
 
             // Solo una entrada puede crear la fila: una salida de un producto sin existencias no debe dejar basura.
             if ($delta > 0) {
-                DB::table('existencias')->insertOrIgnore($filtro + ['cantidad' => 0, 'created_at' => now(), 'updated_at' => now()]);
+                $this->crearExistencia($filtro);
             }
 
             $existencia = DB::table('existencias')->where($filtro)->lockForUpdate()->first();
-            $disponible = (int) ($existencia->cantidad ?? 0);
-            $saldo = $disponible + $delta;
 
-            if ($saldo < 0) {
-                throw new StockInsuficienteException($disponible, -$delta);
+            return $this->aplicar($filtro, $existencia, $delta, $tipo, $motivo, $referencia, $usuario);
+        }, self::INTENTOS_POR_DEADLOCK);
+    }
+
+    /**
+     * Deja el saldo en `$cantidadReal` (conteo fisico) registrando la diferencia como un AJUSTE.
+     * El delta se calcula con la fila bloqueada, para que no dependa de una lectura anterior.
+     *
+     * @throws SinCambiosException si el saldo ya coincide
+     */
+    public function ajustarA(
+        int $bodega,
+        string $producto,
+        int $cantidadReal,
+        string $motivo,
+        ?string $usuario = null,
+    ): array {
+        return DB::transaction(function () use ($bodega, $producto, $cantidadReal, $motivo, $usuario) {
+            $filtro = ['bodega_id' => $bodega, 'producto_id' => $producto];
+
+            if ($cantidadReal > 0) {
+                $this->crearExistencia($filtro);
             }
 
-            DB::table('existencias')->where($filtro)->update(['cantidad' => $saldo, 'updated_at' => now()]);
+            $existencia = DB::table('existencias')->where($filtro)->lockForUpdate()->first();
+            $delta = $cantidadReal - (int) ($existencia->cantidad ?? 0);
 
-            $movimiento = DB::table('movimientos')->insertGetId($filtro + [
-                'tipo' => $tipo,
-                'cantidad_delta' => $delta,
-                'saldo_posterior' => $saldo,
-                'motivo' => $motivo,
-                'referencia' => $referencia,
-                'usuario_id' => $usuario,
-            ]);
+            if ($delta === 0) {
+                throw new SinCambiosException($cantidadReal);
+            }
 
-            $minimo = (int) $existencia->stock_minimo;
-
-            return [
-                'movimiento_id' => $movimiento,
-                'saldo' => $saldo,
-                'stock_minimo' => $minimo,
-                'alerta' => $saldo < $minimo,
-            ];
+            return $this->aplicar($filtro, $existencia, $delta, self::AJUSTE, $motivo, null, $usuario);
         }, self::INTENTOS_POR_DEADLOCK);
+    }
+
+    private function crearExistencia(array $filtro): void
+    {
+        DB::table('existencias')->insertOrIgnore($filtro + ['cantidad' => 0, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    /** Aplica el delta sobre una fila ya bloqueada. Debe llamarse dentro de una transaccion. */
+    private function aplicar(array $filtro, ?object $existencia, int $delta, string $tipo, ?string $motivo, ?string $referencia, ?string $usuario): array
+    {
+        $disponible = (int) ($existencia->cantidad ?? 0);
+        $saldo = $disponible + $delta;
+
+        if ($saldo < 0) {
+            throw new StockInsuficienteException($disponible, -$delta);
+        }
+
+        DB::table('existencias')->where($filtro)->update(['cantidad' => $saldo, 'updated_at' => now()]);
+
+        $movimiento = DB::table('movimientos')->insertGetId($filtro + [
+            'tipo' => $tipo,
+            'cantidad_delta' => $delta,
+            'saldo_posterior' => $saldo,
+            'motivo' => $motivo,
+            'referencia' => $referencia,
+            'usuario_id' => $usuario,
+        ]);
+
+        $minimo = (int) $existencia->stock_minimo;
+
+        return [
+            'movimiento_id' => $movimiento,
+            'saldo' => $saldo,
+            'stock_minimo' => $minimo,
+            'alerta' => $saldo < $minimo,
+        ];
     }
 }
