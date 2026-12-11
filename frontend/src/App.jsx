@@ -1,145 +1,51 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch, clearToken, extractList, getToken, setToken } from './api';
-
-function DynamicTable({ rows, emptyText = 'Sin registros', onAction, actionLabel, isActionDisabled }) {
-  if (!rows.length) return <div className="empty">{emptyText}</div>;
-  const cols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== 'object' || rows[0][k] === null);
-
-  return (
-    <div style={{ overflowX: 'auto' }}>
-      <table>
-        <thead>
-          <tr>
-            {cols.map((c) => <th key={c}>{c}</th>)}
-            {onAction && <th>Acción</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, idx) => {
-            const disabled = isActionDisabled ? isActionDisabled(row) : false;
-            return (
-              <tr key={row.id || idx}>
-                {cols.map((c) => <td key={c}>{String(row[c] ?? '—')}</td>)}
-                {onAction && (
-                  <td>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={disabled}
-                      onClick={() => onAction(row)}
-                    >
-                      {typeof actionLabel === 'function' ? actionLabel(row) : actionLabel}
-                    </button>
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+import { apiFetch, clearToken, extractList, formatMoney, getToken, parseJwt } from './api';
+import AuthView from './components/AuthView';
+import CatalogoView from './components/CatalogoView';
+import InventarioView from './components/InventarioView';
+import ProveedoresView from './components/ProveedoresView';
+import ReportesView from './components/ReportesView';
+import UsuariosView from './components/UsuariosView';
 
 export default function App() {
   const [token, setTok] = useState(getToken());
+  const [usuario, setUsuario] = useState(null);
   const [tab, setTab] = useState('dashboard');
-  const [authMode, setAuthMode] = useState('login');
 
-  // Auth
-  const [nombreCompleto, setNombreCompleto] = useState('');
-  const [email, setEmail] = useState('crgonzalezvi@unal.edu.co');
-  const [password, setPassword] = useState('password123');
-  const [authError, setAuthError] = useState('');
-  const [loadingAuth, setLoadingAuth] = useState(false);
-
-  // Datos
   const [productos, setProductos] = useState([]);
+  const [categorias, setCategorias] = useState([]);
   const [proveedores, setProveedores] = useState([]);
+  const [bodegas, setBodegas] = useState([]);
   const [ordenes, setOrdenes] = useState([]);
+  const [alertas, setAlertas] = useState([]);
+  const [dashExistencias, setDashExistencias] = useState(null);
+  const [dashRotacion, setDashRotacion] = useState(null);
+  const [gatewayHealth, setGatewayHealth] = useState(null);
+
+  const [kardexProdId, setKardexProdId] = useState('');
   const [error, setError] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
-  // Form Producto
-  const [prodForm, setProdForm] = useState({ sku: '', nombre: '', descripcion: '', precio: '', categoria: 'General' });
-
-  // Form Proveedor
-  const [provForm, setProvForm] = useState({
-    identificacion_tributaria: '', razon_social: '', contacto: '', correo: '', telefono: '', direccion: ''
-  });
-
-  // Form Bodega e Inventario
-  const [bodegaForm, setBodegaForm] = useState({ nombre: '', ubicacion: '' });
-  const [bodegaId, setBodegaId] = useState('1');
-  const [productoId, setProductoId] = useState('');
-  const [cantidad, setCantidad] = useState('5');
-  const [stockData, setStockData] = useState(null);
-  const [kardexRows, setKardexRows] = useState([]);
-  const [loadingInv, setLoadingInv] = useState(false);
-
-  // Form Orden
+  // Form Orden de Compra
   const [ordenProvId, setOrdenProvId] = useState('');
   const [ordenProdId, setOrdenProdId] = useState('');
   const [ordenCant, setOrdenCant] = useState('10');
   const [ordenPrecio, setOrdenPrecio] = useState('100000');
   const [ordenBodegaRecepcion, setOrdenBodegaRecepcion] = useState('1');
 
-  const handleLogout = () => {
+  const claims = parseJwt(token);
+  const rolId = Number(usuario?.rol_id ?? claims?.rol_id ?? 2);
+  const isAdmin = rolId === 1;
+
+  const handleLogout = async () => {
+    try {
+      if (getToken()) await apiFetch('/api/usuarios/logout', { method: 'POST' });
+    } catch { /* sin bloqueo */ }
     clearToken();
     setTok(null);
+    setUsuario(null);
+    setTab('dashboard');
   };
-
-  const handleAuth = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    setLoadingAuth(true);
-    try {
-      const path = authMode === 'login' ? '/api/usuarios/login' : '/api/usuarios/registro';
-      const payload = authMode === 'login'
-        ? { email, password }
-        : { nombre_completo: nombreCompleto, email, password };
-
-      const data = await apiFetch(path, { method: 'POST', body: JSON.stringify(payload) });
-      const jwt = data?.access_token || data?.token;
-      if (!jwt) throw new Error('El servidor no devolvió un token JWT.');
-      setToken(jwt);
-      setTok(jwt);
-    } catch (err) {
-      setAuthError(err.message);
-    } finally {
-      setLoadingAuth(false);
-    }
-  };
-
-  const cargarTodo = async () => {
-    setError('');
-    const results = await Promise.allSettled([
-      apiFetch('/api/productos'),
-      apiFetch('/api/proveedores'),
-      apiFetch('/api/ordenes'),
-    ]);
-
-    if (results.some((r) => r.status === 'rejected' && r.reason?.status === 401)) {
-      handleLogout();
-      return;
-    }
-
-    if (results[0].status === 'fulfilled') {
-      const list = extractList(results[0].value);
-      setProductos(list);
-      if (list[0]?.id && !productoId) setProductoId(list[0].id);
-      if (list[0]?.id && !ordenProdId) setOrdenProdId(list[0].id);
-    }
-    if (results[1].status === 'fulfilled') {
-      const list = extractList(results[1].value);
-      setProveedores(list);
-      if (list[0]?.id && !ordenProvId) setOrdenProvId(list[0].id);
-    }
-    if (results[2].status === 'fulfilled') setOrdenes(extractList(results[2].value));
-  };
-
-  useEffect(() => {
-    if (token) cargarTodo();
-  }, [token]);
 
   const notifyOk = (msg) => { setError(''); setOkMsg(msg); };
   const notifyErr = (err) => {
@@ -148,69 +54,53 @@ export default function App() {
     setError(err.message);
   };
 
-  const crearProducto = async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/productos', {
-        method: 'POST',
-        body: JSON.stringify({ ...prodForm, precio: Number(prodForm.precio) }),
-      });
-      setProdForm({ sku: '', nombre: '', descripcion: '', precio: '', categoria: 'General' });
-      notifyOk('Producto creado correctamente.');
-      await cargarTodo();
-    } catch (err) { notifyErr(err); }
-  };
-
-  const crearProveedor = async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/proveedores', { method: 'POST', body: JSON.stringify(provForm) });
-      setProvForm({ identificacion_tributaria: '', razon_social: '', contacto: '', correo: '', telefono: '', direccion: '' });
-      notifyOk('Proveedor creado correctamente.');
-      await cargarTodo();
-    } catch (err) { notifyErr(err); }
-  };
-
-  const crearBodega = async (e) => {
-    e.preventDefault();
-    try {
-      const res = await apiFetch('/api/inventario/bodegas', { method: 'POST', body: JSON.stringify(bodegaForm) });
-      const newId = res?.id || res?.bodega?.id || res?.data?.id;
-      setBodegaForm({ nombre: '', ubicacion: '' });
-      if (newId) setBodegaId(String(newId));
-      notifyOk(`Bodega creada correctamente${newId ? ` (ID: ${newId})` : ''}.`);
-    } catch (err) { notifyErr(err); }
-  };
-
-  const consultarInventario = async (bId = bodegaId, pId = productoId) => {
-    if (!pId) return;
+  const cargarTodo = async () => {
     setError('');
-    setLoadingInv(true);
-    try {
-      const [stockRes, kardexRes] = await Promise.all([
-        apiFetch(`/api/inventario/bodegas/${bId}/productos/${pId}/stock`),
-        apiFetch(`/api/inventario/bodegas/${bId}/productos/${pId}/kardex`),
-      ]);
-      setStockData(stockRes);
-      setKardexRows(extractList(kardexRes));
-    } catch (err) {
-      notifyErr(err);
-    } finally {
-      setLoadingInv(false);
+    const results = await Promise.allSettled([
+      apiFetch('/api/usuarios/me'),
+      apiFetch('/api/productos'),
+      apiFetch('/api/productos/categorias'),
+      apiFetch('/api/proveedores'),
+      apiFetch('/api/inventario/bodegas'),
+      apiFetch('/api/ordenes'),
+      apiFetch('/api/inventario/alertas'),
+      apiFetch('/api/reportes/existencias'),
+      apiFetch('/api/reportes/rotacion?dias=30'),
+      apiFetch('/api/health'),
+    ]);
+
+    if (results.some((r) => r.status === 'rejected' && r.reason?.status === 401)) {
+      handleLogout();
+      return;
     }
+
+    if (results[0].status === 'fulfilled') setUsuario(results[0].value);
+    if (results[1].status === 'fulfilled') {
+      const list = extractList(results[1].value);
+      setProductos(list);
+      if (list[0]?.id && !ordenProdId) setOrdenProdId(list[0].id);
+    }
+    if (results[2].status === 'fulfilled') setCategorias(extractList(results[2].value));
+    if (results[3].status === 'fulfilled') {
+      const list = extractList(results[3].value);
+      setProveedores(list);
+      if (list[0]?.id && !ordenProvId) setOrdenProvId(list[0].id);
+    }
+    if (results[4].status === 'fulfilled') {
+      const list = extractList(results[4].value);
+      setBodegas(list);
+      if (list[0]?.id && !ordenBodegaRecepcion) setOrdenBodegaRecepcion(String(list[0].id));
+    }
+    if (results[5].status === 'fulfilled') setOrdenes(extractList(results[5].value));
+    if (results[6].status === 'fulfilled') setAlertas(extractList(results[6].value));
+    if (results[7].status === 'fulfilled') setDashExistencias(results[7].value);
+    if (results[8].status === 'fulfilled') setDashRotacion(results[8].value);
+    if (results[9].status === 'fulfilled') setGatewayHealth(results[9].value);
   };
 
-  const registrarEntrada = async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/inventario/entradas', {
-        method: 'POST',
-        body: JSON.stringify({ bodega_id: Number(bodegaId), producto_id: productoId, cantidad: Number(cantidad) }),
-      });
-      notifyOk(`Entrada de ${cantidad} unidad(es) registrada.`);
-      await consultarInventario();
-    } catch (err) { notifyErr(err); }
-  };
+  useEffect(() => {
+    if (token) cargarTodo();
+  }, [token]);
 
   const crearOrden = async (e) => {
     e.preventDefault();
@@ -228,7 +118,9 @@ export default function App() {
       });
       notifyOk('Orden de compra creada correctamente.');
       await cargarTodo();
-    } catch (err) { notifyErr(err); }
+    } catch (err) {
+      notifyErr(err);
+    }
   };
 
   const recibirOrden = async (row) => {
@@ -239,70 +131,52 @@ export default function App() {
       });
       notifyOk(`Orden ${row.id.slice(0, 8)}... recibida en bodega #${ordenBodegaRecepcion}.`);
       await cargarTodo();
-    } catch (err) { notifyErr(err); }
+    } catch (err) {
+      notifyErr(err);
+    }
   };
 
-  if (!token) {
-    return (
-      <div className="login-wrap">
-        <form className="login-card" onSubmit={handleAuth}>
-          <h1>SisInv</h1>
-          <p>{authMode === 'login' ? 'Inicia sesión en el sistema' : 'Registra una nueva cuenta'}</p>
-          {authError && <div className="alert alert-err">{authError}</div>}
-          {authMode === 'register' && (
-            <>
-              <div className="field">
-                <label>Nombre completo</label>
-                <input value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required />
-              </div>
-            </>
-          )}
-          <div className="field">
-            <label>Correo electrónico</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label>Contraseña</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </div>
-          <button className="btn" style={{ width: '100%' }} disabled={loadingAuth}>
-            {loadingAuth ? 'Procesando...' : authMode === 'login' ? 'Iniciar sesión' : 'Registrarme'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ width: '100%', marginTop: '0.6rem' }}
-            onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthError(''); }}
-          >
-            {authMode === 'login' ? '¿No tienes cuenta? Regístrate' : 'Ya tengo cuenta — Iniciar sesión'}
-          </button>
-        </form>
-      </div>
-    );
-  }
+  if (!token) return <AuthView onAuthenticated={(jwt) => setTok(jwt)} />;
 
-  const stockActual = stockData?.stock_actual ?? stockData?.stock ?? stockData?.cantidad ?? stockData?.data?.stock ?? '—';
+  const prodMap = Object.fromEntries(productos.map((p) => [p.id, p]));
+  const provMap = Object.fromEntries(proveedores.map((p) => [p.id, p.razon_social]));
 
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand">SisInv v1.0</div>
-        <button className={`nav-btn ${tab === 'dashboard' ? 'active' : ''}`} onClick={() => setTab('dashboard')}>Resumen</button>
-        <button className={`nav-btn ${tab === 'productos' ? 'active' : ''}`} onClick={() => setTab('productos')}>Productos ({productos.length})</button>
+        <div className="brand">SisInv v2.0</div>
+        <div className="user-pill">
+          <strong>{usuario?.nombre_completo || 'Usuario autenticado'}</strong>
+          <span className={`badge ${isAdmin ? '' : 'badge-warn'}`}>
+            {isAdmin ? 'Administrador (Rol 1)' : 'Operador (Rol 2)'}
+          </span>
+        </div>
+
+        <button className={`nav-btn ${tab === 'dashboard' ? 'active' : ''}`} onClick={() => setTab('dashboard')}>Resumen (RF14)</button>
+        <button className={`nav-btn ${tab === 'catalogo' ? 'active' : ''}`} onClick={() => setTab('catalogo')}>Productos & Categorías ({productos.length})</button>
         <button className={`nav-btn ${tab === 'proveedores' ? 'active' : ''}`} onClick={() => setTab('proveedores')}>Proveedores ({proveedores.length})</button>
-        <button className={`nav-btn ${tab === 'inventario' ? 'active' : ''}`} onClick={() => setTab('inventario')}>Inventario & Kardex</button>
+        <button className={`nav-btn ${tab === 'inventario' ? 'active' : ''}`} onClick={() => setTab('inventario')}>
+          Inventario & Bodegas {alertas.length > 0 ? `(${alertas.length}!)` : ''}
+        </button>
         <button className={`nav-btn ${tab === 'ordenes' ? 'active' : ''}`} onClick={() => setTab('ordenes')}>Órdenes ({ordenes.length})</button>
+        <button className={`nav-btn ${tab === 'reportes' ? 'active' : ''}`} onClick={() => setTab('reportes')}>Reportes (RF11)</button>
+        <button className={`nav-btn ${tab === 'usuarios' ? 'active' : ''}`} onClick={() => setTab('usuarios')}>
+          {isAdmin ? 'Usuarios y Seguridad' : 'Mi Seguridad'}
+        </button>
+
         <button className="nav-btn logout-btn" onClick={handleLogout}>Cerrar sesión</button>
       </aside>
 
       <main className="main">
         <div className="topbar">
           <h2>
-            {tab === 'dashboard' && 'Panel General'}
-            {tab === 'productos' && 'Catálogo de Productos'}
-            {tab === 'proveedores' && 'Directorio de Proveedores'}
-            {tab === 'inventario' && 'Control de Bodegas, Stock y Kardex'}
+            {tab === 'dashboard' && 'Panel Ejecutivo de Inventario (RF14)'}
+            {tab === 'catalogo' && 'Catálogo de Productos y Categorías'}
+            {tab === 'proveedores' && 'Directorio de Proveedores y Asociaciones'}
+            {tab === 'inventario' && 'Operaciones de Inventario, Traslados y Auditoría'}
             {tab === 'ordenes' && 'Órdenes de Compra y Recepciones'}
+            {tab === 'reportes' && 'Centro de Reportes Analíticos (RF11)'}
+            {tab === 'usuarios' && (isAdmin ? 'Gestión de Usuarios (RF07) y Seguridad' : 'Seguridad de mi Cuenta')}
           </h2>
           <button className="btn btn-secondary" onClick={cargarTodo}>Actualizar datos</button>
         </div>
@@ -313,179 +187,209 @@ export default function App() {
         {tab === 'dashboard' && (
           <>
             <div className="grid">
-              <div className="card"><div className="stat-label">Productos</div><div className="stat-value">{productos.length}</div></div>
-              <div className="card"><div className="stat-label">Proveedores</div><div className="stat-value">{proveedores.length}</div></div>
-              <div className="card"><div className="stat-label">Órdenes</div><div className="stat-value">{ordenes.length}</div></div>
-              <div className="card"><div className="stat-label">API Gateway</div><div className="stat-value" style={{ fontSize: '1.2rem', color: '#16a34a', marginTop: '0.6rem' }}>Conectado (JWT)</div></div>
+              <div className="card">
+                <div className="stat-label">Valor Total del Inventario</div>
+                <div className="stat-value">{formatMoney(dashExistencias?.resumen?.valor_total_inventario)}</div>
+                <div className="stat-sub">{dashExistencias?.resumen?.unidades_totales ?? 0} unidades en {bodegas.length} bodega(s)</div>
+              </div>
+              <div className="card">
+                <div className="stat-label">Quiebres / Alertas Stock Bajo</div>
+                <div className="stat-value" style={{ color: (dashExistencias?.resumen?.quiebres_stock || alertas.length) ? '#dc2626' : '#16a34a' }}>
+                  {dashExistencias?.resumen?.quiebres_stock ?? 0} / {alertas.length}
+                </div>
+                <div className="stat-sub">Quiebres totales / Bajo umbral mínimo</div>
+              </div>
+              <div className="card">
+                <div className="stat-label">Índice Rotación (30 días)</div>
+                <div className="stat-value">{dashRotacion?.resumen?.indice_rotacion_promedio ?? 0}</div>
+                <div className="stat-sub">Entradas: {dashRotacion?.resumen?.entradas_totales ?? 0} · Salidas: {dashRotacion?.resumen?.salidas_totales ?? 0}</div>
+              </div>
+              <div className="card">
+                <div className="stat-label">Gateway & Circuit Breaker</div>
+                <div className="stat-value" style={{ fontSize: '1.25rem', color: '#16a34a' }}>
+                  {gatewayHealth?.status === 'UP' ? 'Conectado (UP)' : 'Conectado (JWT)'}
+                </div>
+                <div className="stat-sub">Productos: {productos.length} · Proveedores: {proveedores.length} · Órdenes: {ordenes.length}</div>
+              </div>
             </div>
+
+            {alertas.length > 0 && (
+              <div className="card">
+                <h3>Alertas Urgentes de Stock Bajo</h3>
+                <table>
+                  <thead>
+                    <tr><th>Bodega</th><th>Producto</th><th>Stock</th><th>Mínimo</th><th>Faltante</th></tr>
+                  </thead>
+                  <tbody>
+                    {alertas.slice(0, 5).map((a, i) => (
+                      <tr key={i}>
+                        <td>{a.bodega}</td>
+                        <td>{prodMap[a.producto_id]?.sku || a.producto_id.slice(0, 8)} — {prodMap[a.producto_id]?.nombre || ''}</td>
+                        <td>{a.stock}</td>
+                        <td>{a.stock_minimo}</td>
+                        <td><span className="badge badge-err">-{a.faltante}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
             <div className="card">
-              <h3 style={{ marginBottom: '0.75rem' }}>Últimos productos</h3>
-              <DynamicTable
-                rows={productos.slice(0, 5)}
-                actionLabel="Ver Kardex"
-                onAction={(row) => {
-                  const id = row.id || row.producto_id;
-                  setProductoId(id);
-                  setTab('inventario');
-                  consultarInventario(bodegaId, id);
-                }}
-              />
+              <h3>Top Rotación de Productos (Últimos 30 días)</h3>
+              {!(dashRotacion?.productos?.length) ? <div className="empty">Sin movimientos registrados aún.</div> : (
+                <table>
+                  <thead>
+                    <tr><th>SKU</th><th>Producto</th><th>Stock</th><th>Entradas</th><th>Salidas</th><th>Índice</th><th>Clasificación</th></tr>
+                  </thead>
+                  <tbody>
+                    {dashRotacion.productos.slice(0, 5).map((p) => (
+                      <tr key={p.producto_id}>
+                        <td><strong>{p.sku}</strong></td>
+                        <td>{p.nombre}</td>
+                        <td>{p.stock_actual}</td>
+                        <td>{p.entradas}</td>
+                        <td>{p.salidas}</td>
+                        <td>{p.indice_rotacion}</td>
+                        <td><span className="badge">{p.clasificacion}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </>
         )}
 
-        {tab === 'productos' && (
-          <>
-            <form className="card" onSubmit={crearProducto}>
-              <h3 style={{ marginBottom: '1rem' }}>Nuevo Producto</h3>
-              <div className="row">
-                <div className="field"><label>SKU</label><input value={prodForm.sku} onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })} required /></div>
-                <div className="field"><label>Nombre</label><input value={prodForm.nombre} onChange={(e) => setProdForm({ ...prodForm, nombre: e.target.value })} required /></div>
-                <div className="field"><label>Precio</label><input type="number" min="0" value={prodForm.precio} onChange={(e) => setProdForm({ ...prodForm, precio: e.target.value })} required /></div>
-                <div className="field"><label>Categoría</label><input value={prodForm.categoria} onChange={(e) => setProdForm({ ...prodForm, categoria: e.target.value })} /></div>
-                <div className="field"><label>Descripción</label><input value={prodForm.descripcion} onChange={(e) => setProdForm({ ...prodForm, descripcion: e.target.value })} /></div>
-                <button className="btn" type="submit">Crear producto</button>
-              </div>
-            </form>
-            <div className="card">
-              <DynamicTable
-                rows={productos}
-                actionLabel="Stock / Kardex"
-                onAction={(row) => {
-                  const id = row.id || row.producto_id;
-                  setProductoId(id);
-                  setTab('inventario');
-                  consultarInventario(bodegaId, id);
-                }}
-              />
-            </div>
-          </>
+        {tab === 'catalogo' && (
+          <CatalogoView
+            isAdmin={isAdmin}
+            productos={productos}
+            categorias={categorias}
+            proveedores={proveedores}
+            onReload={cargarTodo}
+            onOpenKardex={(id) => { setKardexProdId(id); setTab('inventario'); }}
+            notifyOk={notifyOk}
+            notifyErr={notifyErr}
+          />
         )}
 
         {tab === 'proveedores' && (
-          <>
-            <form className="card" onSubmit={crearProveedor}>
-              <h3 style={{ marginBottom: '1rem' }}>Nuevo Proveedor</h3>
-              <div className="row" style={{ marginBottom: '0.8rem' }}>
-                <div className="field"><label>NIT / ID Tributaria</label><input value={provForm.identificacion_tributaria} onChange={(e) => setProvForm({ ...provForm, identificacion_tributaria: e.target.value })} required /></div>
-                <div className="field"><label>Razón Social</label><input value={provForm.razon_social} onChange={(e) => setProvForm({ ...provForm, razon_social: e.target.value })} required /></div>
-                <div className="field"><label>Contacto</label><input value={provForm.contacto} onChange={(e) => setProvForm({ ...provForm, contacto: e.target.value })} /></div>
-              </div>
-              <div className="row">
-                <div className="field"><label>Correo</label><input type="email" value={provForm.correo} onChange={(e) => setProvForm({ ...provForm, correo: e.target.value })} /></div>
-                <div className="field"><label>Teléfono</label><input value={provForm.telefono} onChange={(e) => setProvForm({ ...provForm, telefono: e.target.value })} /></div>
-                <div className="field"><label>Dirección</label><input value={provForm.direccion} onChange={(e) => setProvForm({ ...provForm, direccion: e.target.value })} /></div>
-                <button className="btn" type="submit">Crear proveedor</button>
-              </div>
-            </form>
-            <div className="card">
-              <DynamicTable rows={proveedores} />
-            </div>
-          </>
+          <ProveedoresView
+            isAdmin={isAdmin}
+            proveedores={proveedores}
+            productos={productos}
+            onReload={cargarTodo}
+            notifyOk={notifyOk}
+            notifyErr={notifyErr}
+          />
         )}
 
         {tab === 'inventario' && (
-          <>
-            <form className="card" onSubmit={crearBodega}>
-              <h3 style={{ marginBottom: '1rem' }}>Crear Nueva Bodega</h3>
-              <div className="row">
-                <div className="field"><label>Nombre</label><input value={bodegaForm.nombre} onChange={(e) => setBodegaForm({ ...bodegaForm, nombre: e.target.value })} required /></div>
-                <div className="field"><label>Ubicación</label><input value={bodegaForm.ubicacion} onChange={(e) => setBodegaForm({ ...bodegaForm, ubicacion: e.target.value })} required /></div>
-                <button className="btn" type="submit">Crear bodega</button>
-              </div>
-            </form>
-
-            <div className="card">
-              <h3 style={{ marginBottom: '1rem' }}>Consultar Stock y Kardex</h3>
-              <div className="row">
-                <div className="field" style={{ maxWidth: '140px' }}>
-                  <label>Bodega ID</label>
-                  <input type="number" min="1" value={bodegaId} onChange={(e) => setBodegaId(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>Producto</label>
-                  <select value={productoId} onChange={(e) => setProductoId(e.target.value)}>
-                    <option value="">Selecciona un producto...</option>
-                    {productos.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.nombre}</option>)}
-                  </select>
-                </div>
-                <button className="btn" onClick={() => consultarInventario()} disabled={loadingInv}>
-                  {loadingInv ? 'Consultando...' : 'Consultar'}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid">
-              <div className="card">
-                <div className="stat-label">Stock disponible (Bodega #{bodegaId})</div>
-                <div className="stat-value">{String(stockActual)}</div>
-              </div>
-              <form className="card" onSubmit={registrarEntrada} style={{ gridColumn: 'span 2' }}>
-                <h3 style={{ marginBottom: '0.8rem' }}>Registrar Entrada de Inventario</h3>
-                <div className="row">
-                  <div className="field" style={{ maxWidth: '160px' }}>
-                    <label>Cantidad</label>
-                    <input type="number" min="1" value={cantidad} onChange={(e) => setCantidad(e.target.value)} required />
-                  </div>
-                  <button className="btn" type="submit">Registrar entrada</button>
-                </div>
-              </form>
-            </div>
-
-            <div className="card">
-              <h3 style={{ marginBottom: '0.75rem' }}>Historial Kardex</h3>
-              <DynamicTable rows={kardexRows} emptyText="Consulta un producto para ver su historial." />
-            </div>
-          </>
+          <InventarioView
+            isAdmin={isAdmin}
+            bodegas={bodegas}
+            productos={productos}
+            alertas={alertas}
+            onReload={cargarTodo}
+            notifyOk={notifyOk}
+            notifyErr={notifyErr}
+            initialProductoId={kardexProdId}
+          />
         )}
 
         {tab === 'ordenes' && (
           <>
-            <form className="card" onSubmit={crearOrden}>
-              <h3 style={{ marginBottom: '1rem' }}>Nueva Orden de Compra</h3>
-              <div className="row">
-                <div className="field">
-                  <label>Proveedor</label>
-                  <select value={ordenProvId} onChange={(e) => setOrdenProvId(e.target.value)} required>
-                    <option value="">Selecciona proveedor...</option>
-                    {proveedores.map((pv) => <option key={pv.id} value={pv.id}>{pv.razon_social}</option>)}
-                  </select>
+            {isAdmin && (
+              <form className="card" onSubmit={crearOrden}>
+                <h3>Nueva Orden de Compra</h3>
+                <div className="row">
+                  <div className="field">
+                    <label>Proveedor</label>
+                    <select value={ordenProvId} onChange={(e) => setOrdenProvId(e.target.value)} required>
+                      <option value="">Selecciona proveedor...</option>
+                      {proveedores.map((pv) => <option key={pv.id} value={pv.id}>{pv.razon_social}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Producto</label>
+                    <select value={ordenProdId} onChange={(e) => setOrdenProdId(e.target.value)} required>
+                      <option value="">Selecciona producto...</option>
+                      {productos.filter((p) => p.activo !== false).map((p) => (
+                        <option key={p.id} value={p.id}>{p.sku} — {p.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field" style={{ maxWidth: '120px' }}>
+                    <label>Cantidad</label>
+                    <input type="number" min="1" value={ordenCant} onChange={(e) => setOrdenCant(e.target.value)} required />
+                  </div>
+                  <div className="field" style={{ maxWidth: '150px' }}>
+                    <label>Precio unitario</label>
+                    <input type="number" min="0" value={ordenPrecio} onChange={(e) => setOrdenPrecio(e.target.value)} required />
+                  </div>
+                  <button className="btn" type="submit">Crear orden</button>
                 </div>
-                <div className="field">
-                  <label>Producto</label>
-                  <select value={ordenProdId} onChange={(e) => setOrdenProdId(e.target.value)} required>
-                    <option value="">Selecciona producto...</option>
-                    {productos.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.nombre}</option>)}
-                  </select>
-                </div>
-                <div className="field" style={{ maxWidth: '120px' }}>
-                  <label>Cantidad</label>
-                  <input type="number" min="1" value={ordenCant} onChange={(e) => setOrdenCant(e.target.value)} required />
-                </div>
-                <div className="field" style={{ maxWidth: '150px' }}>
-                  <label>Precio unitario</label>
-                  <input type="number" min="0" value={ordenPrecio} onChange={(e) => setOrdenPrecio(e.target.value)} required />
-                </div>
-                <button className="btn" type="submit">Crear orden</button>
-              </div>
-            </form>
+              </form>
+            )}
 
             <div className="card">
               <div className="row" style={{ marginBottom: '1rem', justifyContent: 'space-between' }}>
-                <h3>Listado de Órdenes</h3>
-                <div className="field" style={{ maxWidth: '180px' }}>
-                  <label>Bodega para recibir</label>
-                  <input type="number" min="1" value={ordenBodegaRecepcion} onChange={(e) => setOrdenBodegaRecepcion(e.target.value)} />
+                <h3 style={{ marginBottom: 0 }}>Listado de Órdenes de Compra</h3>
+                <div className="field" style={{ maxWidth: '240px' }}>
+                  <label>Bodega destino para recepción</label>
+                  <select value={ordenBodegaRecepcion} onChange={(e) => setOrdenBodegaRecepcion(e.target.value)}>
+                    {bodegas.map((b) => <option key={b.id} value={b.id}>#{b.id} — {b.nombre}</option>)}
+                  </select>
                 </div>
               </div>
-              <DynamicTable
-                rows={ordenes}
-                actionLabel={(row) => (row.estado === 'RECIBIDA' ? 'Recibida ✓' : 'Recibir en bodega')}
-                isActionDisabled={(row) => row.estado === 'RECIBIDA'}
-                onAction={recibirOrden}
-              />
+              {!ordenes.length ? <div className="empty">No hay órdenes registradas.</div> : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead>
+                      <tr><th>ID</th><th>Proveedor</th><th>Productos</th><th>Estado</th><th>Bodega</th><th>Acción</th></tr>
+                    </thead>
+                    <tbody>
+                      {ordenes.map((o) => (
+                        <tr key={o.id}>
+                          <td>{o.id.slice(0, 8)}...</td>
+                          <td>{provMap[o.proveedor_id] || o.proveedor_id.slice(0, 8)}</td>
+                          <td>
+                            {(o.detalles || []).map((d) => `${prodMap[d.producto_id]?.sku || d.producto_id.slice(0, 6)} x${d.cantidad_solicitada}`).join(', ')}
+                          </td>
+                          <td>
+                            <span className={`badge ${o.estado === 'RECIBIDA' ? 'badge-ok' : 'badge-warn'}`}>{o.estado}</span>
+                          </td>
+                          <td>{o.bodega_id ? `#${o.bodega_id}` : '—'}</td>
+                          <td>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              disabled={o.estado === 'RECIBIDA'}
+                              onClick={() => recibirOrden(o)}
+                            >
+                              {o.estado === 'RECIBIDA' ? 'Recibida ✓' : 'Recibir en bodega'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </>
+        )}
+
+        {tab === 'reportes' && <ReportesView bodegas={bodegas} notifyErr={notifyErr} />}
+
+        {tab === 'usuarios' && (
+          <UsuariosView
+            isAdmin={isAdmin}
+            usuarioActual={usuario}
+            onLogout={handleLogout}
+            notifyOk={notifyOk}
+            notifyErr={notifyErr}
+          />
         )}
       </main>
     </div>
