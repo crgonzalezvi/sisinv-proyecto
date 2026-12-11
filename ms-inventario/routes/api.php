@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\InventarioController;
+use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\TrasladoController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +26,12 @@ Route::prefix('inventario')->controller(InventarioController::class)->group(func
     Route::get('alertas', 'alertas');
     Route::get('bodegas/{bodega}/productos/{producto}/kardex', 'kardex')
     ->whereNumber('bodega')->whereUuid('producto');
+
+    Route::controller(ReporteController::class)->prefix('reportes')->group(function () {
+        Route::get('existencias', 'existencias');
+        Route::get('valorizacion', 'valorizacion');
+        Route::get('rotacion', 'rotacion');
+    });
 
     Route::controller(TrasladoController::class)->prefix('traslados')->whereNumber('traslado')->group(function () {
         Route::get('/', 'listar');

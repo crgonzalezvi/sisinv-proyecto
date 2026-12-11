@@ -54,6 +54,37 @@ def error(codigo, mensaje, estado):
     return {"codigo": codigo, "mensaje": mensaje}, estado
 
 
+import json as _json
+import sys as _sys
+import time as _time
+import uuid as _uuid
+from datetime import datetime as _dt, timezone as _tz
+from flask import g as _g
+
+@app.before_request
+def _sisinv_log_before():
+    _g._inicio = _time.perf_counter()
+    _g._request_id = request.headers.get("X-Request-Id") or str(_uuid.uuid4())
+
+@app.after_request
+def _sisinv_log_after(response):
+    duracion_ms = round((_time.perf_counter() - getattr(_g, "_inicio", _time.perf_counter())) * 1000, 2)
+    req_id = getattr(_g, "_request_id", str(_uuid.uuid4()))
+    response.headers["X-Request-Id"] = req_id
+    registro = {
+        "timestamp": _dt.now(_tz.utc).isoformat(),
+        "service": "ms-proveedores",
+        "level": "ERROR" if response.status_code >= 500 else ("WARN" if response.status_code >= 400 else "INFO"),
+        "request_id": req_id,
+        "method": request.method,
+        "path": request.path,
+        "status": response.status_code,
+        "duration_ms": duracion_ms,
+        "user_id": request.headers.get("X-Usuario-Id"),
+    }
+    print(_json.dumps(registro, ensure_ascii=False), file=_sys.stdout, flush=True)
+    return response
+
 @app.before_request
 def verificar_acceso():
     clave = os.getenv("JWT_SECRET")

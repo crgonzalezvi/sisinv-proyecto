@@ -17,6 +17,28 @@ db.exec(`CREATE TABLE IF NOT EXISTS ordenes (
 )`);
 app.use(express.json());
 
+app.use((req, res, next) => {
+    const inicio = performance.now();
+    const requestId = req.get('X-Request-Id') || randomUUID();
+    res.setHeader('X-Request-Id', requestId);
+    res.on('finish', () => {
+        const duracionMs = Math.round((performance.now() - inicio) * 100) / 100;
+        const nivel = res.statusCode >= 500 ? 'ERROR' : (res.statusCode >= 400 ? 'WARN' : 'INFO');
+        console.log(JSON.stringify({
+            timestamp: new Date().toISOString(),
+            service: 'ms-ordenes',
+            level: nivel,
+            request_id: requestId,
+            method: req.method,
+            path: req.originalUrl,
+            status: res.statusCode,
+            duration_ms: duracionMs,
+            user_id: req.get('X-Usuario-Id') || req.usuario?.sub || null,
+        }));
+    });
+    next();
+});
+
 app.use(ruta, (req, res, next) => {
     if (!process.env.JWT_SECRET) return res.status(503).json({ error: 'Falta configurar JWT_SECRET.' });
     try {
