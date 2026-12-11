@@ -139,6 +139,7 @@ services:
       MS_PROVEEDORES_URL: "http://ms-proveedores:8003"
       MS_INVENTARIO_URL: "http://ms-inventario:8004"
       ORDENES_INTERNAL_KEY: "${ORDENES_INTERNAL_KEY}"
+      DB_PATH: /app/data/ordenes.sqlite
     volumes:
       - ordenes_data:/app/data
     depends_on:
