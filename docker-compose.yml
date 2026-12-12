@@ -5,11 +5,15 @@ services:
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      DB_USUARIOS_PASSWORD: ${DB_USUARIOS_PASSWORD}
+      DB_PRODUCTOS_PASSWORD: ${DB_PRODUCTOS_PASSWORD}
+      DB_INVENTARIO_PASSWORD: ${DB_INVENTARIO_PASSWORD}
     ports:
       - "127.0.0.1:3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./init-users.sh:/docker-entrypoint-initdb.d/02-users.sh:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
       interval: 5s
@@ -58,8 +62,8 @@ services:
       DB_HOST: mysql
       DB_PORT: 3306
       DB_DATABASE: db_usuarios
-      DB_USERNAME: root
-      DB_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      DB_USERNAME: usr_usuarios
+      DB_PASSWORD: "${DB_USUARIOS_PASSWORD}"
       JWT_SECRET: "${JWT_SECRET}"
     command: sh -c "php artisan migrate --force && apache2-foreground"
     depends_on:
@@ -75,8 +79,8 @@ services:
       DB_HOST: mysql
       DB_PORT: 3306
       DB_DATABASE: db_productos
-      DB_USERNAME: root
-      DB_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      DB_USERNAME: usr_productos
+      DB_PASSWORD: "${DB_PRODUCTOS_PASSWORD}"
       JWT_SECRET: "${JWT_SECRET}"
     depends_on:
       mysql:
@@ -109,8 +113,8 @@ services:
       DB_HOST: mysql
       DB_PORT: 3306
       DB_DATABASE: db_inventario
-      DB_USERNAME: root
-      DB_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      DB_USERNAME: usr_inventario
+      DB_PASSWORD: "${DB_INVENTARIO_PASSWORD}"
       ORDENES_INTERNAL_KEY: "${ORDENES_INTERNAL_KEY}"
       MS_PRODUCTOS_URL: "http://ms-productos:8002"
     command: sh -c "php artisan migrate --force && apache2-foreground"

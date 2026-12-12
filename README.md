@@ -113,6 +113,10 @@ TEST_HOST=http://localhost:8000 TEST_EMAIL=admin@ejemplo.com TEST_PASSWORD=... \
 
 Manifiestos y pasos de despliegue en Minikube: [`k8s/README.md`](k8s/README.md).
 
+### Escalabilidad y limitación conocida (RNF05)
+
+El autoescalado horizontal (`k8s/09-hpa.yaml`) está configurado para `api-gateway`, `ms-inventario` y `ms-productos` (requiere `metrics-server` en el clúster). Por diseño de persistencia políglota, `ms-proveedores` y `ms-ordenes` utilizan SQLite sobre volúmenes `ReadWriteOnce` (`Recreate`), lo que impide escalarlos a más de 1 réplica concurrente por bloqueo de escritura a nivel de archivo; escalar horizontalmente ambos servicios requeriría migrarlos a un motor cliente-servidor (MySQL/PostgreSQL).
+
 ## Estructura
 
 ```

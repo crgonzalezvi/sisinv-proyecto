@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { apiFetch, formatMoney } from '../api';
+import React, { useEffect, useState } from 'react';
+import { apiFetch, extractList, formatMoney } from '../api';
 
 const EMPTY_PROD = {
   sku: '', nombre: '', descripcion: '', precio: '', unidad_medida: 'unidad', categoria_id: '', proveedor_id: '',
@@ -12,13 +12,62 @@ export default function CatalogoView({
   const [subtab, setSubtab] = useState('productos');
   const [prodForm, setProdForm] = useState(EMPTY_PROD);
   const [editingProdId, setEditingProdId] = useState(null);
-  const [filtro, setFiltro] = useState('');
+
+  // Filtros RF12 conectados a GET /api/productos (q, categoria_id, proveedor_id, activo)
+  const [filtroQ, setFiltroQ] = useState('');
+  const [filtroCategoria, setFiltroCategoria] = useState('');
+  const [filtroProveedor, setFiltroProveedor] = useState('');
+  const [filtroActivo, setFiltroActivo] = useState('true');
+  const [listaProductos, setListaProductos] = useState(productos);
+  const [buscando, setBuscando] = useState(false);
 
   const [catForm, setCatForm] = useState(EMPTY_CAT);
   const [editingCatId, setEditingCatId] = useState(null);
 
   const catMap = Object.fromEntries(categorias.map((c) => [c.id, c.nombre]));
   const provMap = Object.fromEntries(proveedores.map((p) => [p.id, p.razon_social]));
+
+  const hayFiltros = Boolean(filtroQ.trim() || filtroCategoria || filtroProveedor || filtroActivo !== 'true');
+
+  const consultarProductos = async (overrides = {}) => {
+    const q = (overrides.q ?? filtroQ).trim();
+    const cat = overrides.categoria_id ?? filtroCategoria;
+    const prov = overrides.proveedor_id ?? filtroProveedor;
+    const act = overrides.activo ?? filtroActivo;
+
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (cat) params.set('categoria_id', cat);
+    if (prov) params.set('proveedor_id', prov);
+    if (act) params.set('activo', act);
+
+    setBuscando(true);
+    try {
+      const data = await apiFetch(`/api/productos?${params.toString()}`);
+      setListaProductos(extractList(data));
+    } catch (err) {
+      notifyErr(err);
+    } finally {
+      setBuscando(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!hayFiltros) {
+      setListaProductos(productos);
+      return;
+    }
+    const timer = setTimeout(() => { consultarProductos(); }, 250);
+    return () => clearTimeout(timer);
+  }, [filtroQ, filtroCategoria, filtroProveedor, filtroActivo, productos]);
+
+  const limpiarFiltros = () => {
+    setFiltroQ('');
+    setFiltroCategoria('');
+    setFiltroProveedor('');
+    setFiltroActivo('true');
+    setListaProductos(productos);
+  };
 
   const guardarProducto = async (e) => {
     e.preventDefault();
@@ -43,6 +92,7 @@ export default function CatalogoView({
       setProdForm(EMPTY_PROD);
       setEditingProdId(null);
       await onReload();
+      if (hayFiltros) await consultarProductos();
     } catch (err) {
       notifyErr(err);
     }
@@ -71,6 +121,7 @@ export default function CatalogoView({
         notifyOk(`Producto ${p.sku} reactivado.`);
       }
       await onReload();
+      if (hayFiltros) await consultarProductos();
     } catch (err) {
       notifyErr(err);
     }
@@ -109,19 +160,11 @@ export default function CatalogoView({
     }
   };
 
-  const productosFiltrados = productos.filter((p) => {
-    const q = filtro.trim().toLowerCase();
-    if (!q) return true;
-    return (p.sku || '').toLowerCase().includes(q)
-      || (p.nombre || '').toLowerCase().includes(q)
-      || (p.categoria || '').toLowerCase().includes(q);
-  });
-
   return (
     <>
       <div className="subtabs">
         <button className={`subtab ${subtab === 'productos' ? 'active' : ''}`} onClick={() => setSubtab('productos')}>
-          Productos ({productos.length})
+          Productos ({listaProductos.length})
         </button>
         <button className={`subtab ${subtab === 'categorias' ? 'active' : ''}`} onClick={() => setSubtab('categorias')}>
           Categorías ({categorias.length})
@@ -168,13 +211,53 @@ export default function CatalogoView({
           )}
 
           <div className="card">
-            <div className="row" style={{ marginBottom: '1rem', justifyContent: 'space-between' }}>
-              <h3 style={{ marginBottom: 0 }}>Catálogo de Productos</h3>
-              <div className="field" style={{ maxWidth: '280px' }}>
-                <input placeholder="Buscar por SKU, nombre o categoría..." value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+            <h3>Catálogo de Productos {buscando ? '· Buscando...' : `(${listaProductos.length})`}</h3>
+            <form
+              className="row"
+              style={{ marginBottom: '1rem' }}
+              onSubmit={(e) => { e.preventDefault(); consultarProductos(); }}
+            >
+              <div className="field">
+                <label>Buscar (nombre o SKU)</label>
+                <input
+                  placeholder="Ej. LAP-001 o Portátil..."
+                  value={filtroQ}
+                  onChange={(e) => setFiltroQ(e.target.value)}
+                />
               </div>
-            </div>
-            {!productosFiltrados.length ? <div className="empty">Sin productos</div> : (
+              <div className="field">
+                <label>Categoría</label>
+                <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)}>
+                  <option value="">Todas las categorías</option>
+                  {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>Proveedor</label>
+                <select value={filtroProveedor} onChange={(e) => setFiltroProveedor(e.target.value)}>
+                  <option value="">Todos los proveedores</option>
+                  {proveedores.map((pv) => <option key={pv.id} value={pv.id}>{pv.razon_social}</option>)}
+                </select>
+              </div>
+              <div className="field" style={{ maxWidth: '170px' }}>
+                <label>Estado</label>
+                <select value={filtroActivo} onChange={(e) => setFiltroActivo(e.target.value)}>
+                  <option value="true">Activos</option>
+                  <option value="false">Dados de baja</option>
+                  <option value="all">Todos</option>
+                </select>
+              </div>
+              <div className="actions">
+                <button className="btn" type="submit" disabled={buscando}>Buscar</button>
+                {hayFiltros && (
+                  <button className="btn btn-secondary" type="button" onClick={limpiarFiltros}>
+                    Limpiar
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {!listaProductos.length ? <div className="empty">No se encontraron productos con estos filtros.</div> : (
               <div style={{ overflowX: 'auto' }}>
                 <table>
                   <thead>
@@ -183,7 +266,7 @@ export default function CatalogoView({
                     </tr>
                   </thead>
                   <tbody>
-                    {productosFiltrados.map((p) => (
+                    {listaProductos.map((p) => (
                       <tr key={p.id}>
                         <td><strong>{p.sku}</strong></td>
                         <td>{p.nombre}</td>

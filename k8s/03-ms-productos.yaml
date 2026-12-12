@@ -20,8 +20,8 @@ spec:
             - configMapRef: { name: sisinv-config }
           env:
             - { name: DB_DATABASE, value: "db_productos" }
-            - { name: DB_USERNAME, value: "root" }
-            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
+            - { name: DB_USERNAME, value: "usr_productos" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: DB_PRODUCTOS_PASSWORD } } }
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
           readinessProbe:
             tcpSocket: { port: 8002 }

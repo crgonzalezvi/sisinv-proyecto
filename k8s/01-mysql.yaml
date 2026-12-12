@@ -32,6 +32,15 @@ spec:
             - name: MYSQL_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD }
+            - name: DB_USUARIOS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: sisinv-secrets, key: DB_USUARIOS_PASSWORD }
+            - name: DB_PRODUCTOS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: sisinv-secrets, key: DB_PRODUCTOS_PASSWORD }
+            - name: DB_INVENTARIO_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: sisinv-secrets, key: DB_INVENTARIO_PASSWORD }
           readinessProbe:
             exec:
               command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\""]
@@ -53,7 +62,7 @@ spec:
             - { name: init-sql, mountPath: /docker-entrypoint-initdb.d }
       volumes:
         - name: init-sql
-          configMap: { name: mysql-initdb }
+          configMap: { name: mysql-initdb, defaultMode: 0755 }
   volumeClaimTemplates:
     - metadata:
         name: mysql-storage

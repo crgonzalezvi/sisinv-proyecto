@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
         - name: ms-inventario
-          image: sisinv-proyecto-ms-inventarioatest
+          image: sisinv-proyecto-ms-inventario:latest
           imagePullPolicy: Never
           command: ["sh", "-c", "php artisan migrate --force && apache2-foreground"]
           ports: [{ containerPort: 8004 }]
@@ -23,8 +23,8 @@ spec:
             - { name: APP_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: INVENTARIO_APP_KEY } } }
             - { name: DB_CONNECTION, value: "mysql" }
             - { name: DB_DATABASE, value: "db_inventario" }
-            - { name: DB_USERNAME, value: "root" }
-            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
+            - { name: DB_USERNAME, value: "usr_inventario" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: DB_INVENTARIO_PASSWORD } } }
             - { name: ORDENES_INTERNAL_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: ORDENES_INTERNAL_KEY } } }
           readinessProbe:
             httpGet: { path: /up, port: 8004 }
