@@ -13,21 +13,31 @@ spec:
     spec:
       containers:
         - name: ms-usuarios
-          image: sisinv-proyecto-ms-usuarios:latest
+          image: sisinv-proyecto-ms-usuariosatest
           imagePullPolicy: Never
           command: ["sh", "-c", "php artisan migrate --force && apache2-foreground"]
           ports: [{ containerPort: 8001 }]
+          envFrom:
+            - configMapRef: { name: sisinv-config }
           env:
-            - { name: APP_ENV, value: "local" }
-            - { name: APP_DEBUG, value: "true" }
             - { name: APP_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: USUARIOS_APP_KEY } } }
             - { name: DB_CONNECTION, value: "mysql" }
-            - { name: DB_HOST, value: "mysql" }
-            - { name: DB_PORT, value: "3306" }
             - { name: DB_DATABASE, value: "db_usuarios" }
             - { name: DB_USERNAME, value: "root" }
             - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
+          readinessProbe:
+            httpGet: { path: /up, port: 8001 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /up, port: 8001 }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 384Mi }
 ---
 apiVersion: v1
 kind: Service

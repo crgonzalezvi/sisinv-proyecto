@@ -16,6 +16,9 @@ metadata:
   namespace: sisinv
 spec:
   replicas: 1
+  # SQLite sobre un volumen ReadWriteOnce: el pod viejo debe terminar antes de que arranque el nuevo.
+  strategy:
+    type: Recreate
   selector:
     matchLabels: { app: ms-ordenes }
   template:
@@ -27,15 +30,25 @@ spec:
           image: sisinv-proyecto-ms-ordenes:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 8005 }]
+          envFrom:
+            - configMapRef: { name: sisinv-config }
           env:
             - { name: PORT, value: "8005" }
             - { name: HOST, value: "0.0.0.0" }
             - { name: DB_PATH, value: "/app/data/ordenes.sqlite" }
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
-            - { name: MS_PRODUCTOS_URL, value: "http://ms-productos:8002" }
-            - { name: MS_PROVEEDORES_URL, value: "http://ms-proveedores:8003" }
-            - { name: MS_INVENTARIO_URL, value: "http://ms-inventario:8004" }
             - { name: ORDENES_INTERNAL_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: ORDENES_INTERNAL_KEY } } }
+          readinessProbe:
+            tcpSocket: { port: 8005 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: 8005 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 192Mi }
           volumeMounts:
             - { name: ordenes-storage, mountPath: /app/data }
       volumes:

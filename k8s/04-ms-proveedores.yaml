@@ -16,6 +16,9 @@ metadata:
   namespace: sisinv
 spec:
   replicas: 1
+  # SQLite sobre un volumen ReadWriteOnce: el pod viejo debe terminar antes de que arranque el nuevo.
+  strategy:
+    type: Recreate
   selector:
     matchLabels: { app: ms-proveedores }
   template:
@@ -27,10 +30,22 @@ spec:
           image: sisinv-proyecto-ms-proveedores:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 8003 }]
+          envFrom:
+            - configMapRef: { name: sisinv-config }
           env:
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
-            - { name: MS_PRODUCTOS_URL, value: "http://ms-productos:8002" }
             - { name: DATABASE_URL, value: "sqlite:////app/data/proveedores.sqlite" }
+          readinessProbe:
+            tcpSocket: { port: 8003 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: 8003 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 384Mi }
           volumeMounts:
             - { name: proveedores-storage, mountPath: /app/data }
       volumes:

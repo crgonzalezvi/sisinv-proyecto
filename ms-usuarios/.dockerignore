@@ -1,0 +1,20 @@
+# Nada de esto debe entrar a la imagen: los secretos llegan por variables de entorno
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+vendor
+node_modules
+tests
+Dockerfile
+.dockerignore
+*.md
+# Estado local de Laravel (se regenera dentro del contenedor)
+bootstrap/cache/*.php
+storage/logs/*.log
+storage/framework/cache/data
+storage/framework/sessions/*
+!storage/framework/sessions/.gitignore
+storage/framework/views/*.php
+database/*.sqlite

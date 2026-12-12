@@ -1,0 +1,38 @@
+# Configuracion no sensible compartida por los servicios (se inyecta con envFrom).
+# Las credenciales NO van aqui: viven en el Secret `sisinv-secrets` (ver k8s/crear-secret.sh).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sisinv-config
+  namespace: sisinv
+data:
+  APP_ENV: "production"
+  APP_DEBUG: "false"
+  LOG_CHANNEL: "stderr"
+  SESSION_DRIVER: "array"
+  DB_HOST: "mysql"
+  DB_PORT: "3306"
+  MS_USUARIOS_URL: "http://ms-usuarios:8001"
+  MS_PRODUCTOS_URL: "http://ms-productos:8002"
+  MS_PROVEEDORES_URL: "http://ms-proveedores:8003"
+  MS_INVENTARIO_URL: "http://ms-inventario:8004"
+  MS_ORDENES_URL: "http://ms-ordenes:8005"
+  # Enlace de recuperacion de contrasena. Ajustalo a la URL del frontend (minikube service frontend -n sisinv --url).
+  FRONTEND_URL: "http://localhost:30088"
+  GATEWAY_TIMEOUT: "5"
+  GATEWAY_CONNECT_TIMEOUT: "2"
+  GATEWAY_RETRIES: "2"
+  GATEWAY_CB_THRESHOLD: "5"
+  GATEWAY_CB_COOLDOWN: "15"
+---
+# Debe mantenerse igual que init.sql de la raiz del repositorio.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-initdb
+  namespace: sisinv
+data:
+  init.sql: |
+    CREATE DATABASE IF NOT EXISTS db_usuarios;
+    CREATE DATABASE IF NOT EXISTS db_productos;
+    CREATE DATABASE IF NOT EXISTS db_inventario;

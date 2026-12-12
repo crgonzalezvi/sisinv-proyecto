@@ -16,13 +16,24 @@ spec:
           image: sisinv-proyecto-ms-productos:latest
           imagePullPolicy: Never
           ports: [{ containerPort: 8002 }]
+          envFrom:
+            - configMapRef: { name: sisinv-config }
           env:
-            - { name: DB_HOST, value: "mysql" }
-            - { name: DB_PORT, value: "3306" }
-            - { name: DB_NAME, value: "db_productos" }
-            - { name: DB_USER, value: "root" }
+            - { name: DB_DATABASE, value: "db_productos" }
+            - { name: DB_USERNAME, value: "root" }
             - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
             - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: JWT_SECRET } } }
+          readinessProbe:
+            tcpSocket: { port: 8002 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: 8002 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 384Mi }
 ---
 apiVersion: v1
 kind: Service
