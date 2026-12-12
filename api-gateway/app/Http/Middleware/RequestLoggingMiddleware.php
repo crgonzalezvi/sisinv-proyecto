@@ -20,7 +20,8 @@ class RequestLoggingMiddleware
 
         $duracionMs = round((microtime(true) - $inicio) * 1000, 2);
         $claims = $request->attributes->get('jwt');
-        $userId = $request->header('X-Usuario-Id') ?? ($claims['sub'] ?? null);
+        // Solo el usuario del JWT validado: la cabecera X-Usuario-Id la controla el cliente.
+        $userId = $claims['sub'] ?? null;
 
         $entrada = json_encode([
             'timestamp' => gmdate('c'),
