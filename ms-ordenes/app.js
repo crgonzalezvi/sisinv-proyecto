@@ -21,6 +21,7 @@ app.use((req, res, next) => {
     const inicio = performance.now();
     const requestId = req.get('X-Request-Id') || randomUUID();
     res.setHeader('X-Request-Id', requestId);
+    req.requestId = requestId; // lo reenvian las llamadas a otros servicios
     res.on('finish', () => {
         const duracionMs = Math.round((performance.now() - inicio) * 100) / 100;
         const nivel = res.statusCode >= 500 ? 'ERROR' : (res.statusCode >= 400 ? 'WARN' : 'INFO');
@@ -64,7 +65,7 @@ async function solicitar(url, req, cuerpo) {
     }
     const respuesta = await fetch(url, {
         method: cuerpo ? 'POST' : 'GET',
-        headers: { ...(cuerpo && { 'X-Ordenes-Key': process.env.ORDENES_INTERNAL_KEY }), Authorization: req.get('authorization'), ...(req.get('x-usuario-id') && { 'X-Usuario-Id': req.get('x-usuario-id') }), Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: { ...(cuerpo && { 'X-Ordenes-Key': process.env.ORDENES_INTERNAL_KEY }), Authorization: req.get('authorization'), ...(req.get('x-usuario-id') && { 'X-Usuario-Id': req.get('x-usuario-id') }), ...(req.requestId && { 'X-Request-Id': req.requestId }), Accept: 'application/json', 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(5000),
         body: cuerpo && JSON.stringify(cuerpo),
     });

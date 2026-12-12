@@ -22,6 +22,9 @@ class ReporteController extends Controller
         ]);
 
         $catalogo = $this->obtenerCatalogo($request);
+        if ($catalogo === null) {
+            return $this->catalogoNoDisponible();
+        }
 
         $filas = DB::table('existencias')
             ->join('bodegas', 'bodegas.id', '=', 'existencias.bodega_id')
@@ -53,6 +56,7 @@ class ReporteController extends Controller
                 'nombre' => $prod['nombre'] ?? 'Producto sin catálogo',
                 'categoria' => $prod['categoria'] ?? 'Sin categoría',
                 'unidad_medida' => $prod['unidad_medida'] ?? 'unidad',
+                'producto_activo' => $prod['activo'] ?? null,
                 'stock' => $stock,
                 'stock_minimo' => $minimo,
                 'precio_unitario' => $precio,
@@ -85,6 +89,9 @@ class ReporteController extends Controller
         ]);
 
         $catalogo = $this->obtenerCatalogo($request);
+        if ($catalogo === null) {
+            return $this->catalogoNoDisponible();
+        }
 
         $filas = DB::table('existencias')
             ->join('bodegas', 'bodegas.id', '=', 'existencias.bodega_id')
@@ -110,6 +117,7 @@ class ReporteController extends Controller
                 'sku' => $prod['sku'] ?? substr($fila->producto_id, 0, 8),
                 'nombre' => $prod['nombre'] ?? 'Producto sin catálogo',
                 'categoria' => $prod['categoria'] ?? 'Sin categoría',
+                'producto_activo' => $prod['activo'] ?? null,
                 'stock' => $stock,
                 'precio_unitario' => $precio,
                 'valor_total' => $valor,
@@ -160,7 +168,10 @@ class ReporteController extends Controller
         $bodegaId = $filtros['bodega_id'] ?? null;
         $desde = now()->subDays($dias);
 
+        // La rotacion no usa precios: sin catalogo sigue siendo calculable, pero sin nombres ni categorias.
         $catalogo = $this->obtenerCatalogo($request);
+        $advertencia = $catalogo === null ? 'Catálogo de productos no disponible: se omiten nombres y categorías.' : null;
+        $catalogo ??= [];
 
         $stocks = DB::table('existencias')
             ->when($bodegaId, fn ($q, $id) => $q->where('bodega_id', $id))
@@ -227,7 +238,8 @@ class ReporteController extends Controller
             ];
         })->sortByDesc(fn ($p) => [$p['indice_rotacion'], $p['salidas']])->values();
 
-        return response()->json([
+        return response()->json(array_filter([
+            'advertencia' => $advertencia,
             'periodo_dias' => $dias,
             'resumen' => [
                 'indice_rotacion_promedio' => round((float) ($productos->avg('indice_rotacion') ?? 0), 2),
@@ -237,10 +249,22 @@ class ReporteController extends Controller
                 'productos_sin_movimiento' => $productos->where('clasificacion', 'SIN_MOVIMIENTO')->count(),
             ],
             'productos' => $productos,
-        ]);
+        ], fn ($valor) => $valor !== null));
     }
 
-    private function obtenerCatalogo(Request $request): array
+    /** Respuesta de error cuando no se pueden obtener los precios: es preferible fallar a informar valores en cero. */
+    private function catalogoNoDisponible(): JsonResponse
+    {
+        return response()->json([
+            'error' => 'No se pudo consultar el catálogo de productos; el reporte no se puede valorar.',
+        ], 503);
+    }
+
+    /**
+     * Catalogo de productos indexado por id, o null si ms-productos no responde o devuelve un error.
+     * Devolver un arreglo vacio en ese caso hacia que los reportes mostraran precios en cero sin avisar.
+     */
+    private function obtenerCatalogo(Request $request): ?array
     {
         try {
             $headers = ['Accept' => 'application/json'];
@@ -254,10 +278,11 @@ class ReporteController extends Controller
             $resp = Http::baseUrl(config('services.productos.url'))
                 ->withHeaders($headers)
                 ->timeout(3)
-                ->get('/api/productos');
+                // El catalogo por defecto solo trae productos activos; uno dado de baja puede conservar stock.
+                ->get('/api/productos', ['activo' => 'all']);
 
             if (! $resp->successful()) {
-                return [];
+                return null;
             }
 
             $data = $resp->json();
@@ -274,7 +299,7 @@ class ReporteController extends Controller
 
             return $mapa;
         } catch (\Throwable) {
-            return [];
+            return null;
         }
     }
 }

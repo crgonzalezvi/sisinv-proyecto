@@ -391,6 +391,7 @@ class InventarioController extends Controller
     {
         try {
             $producto = Http::baseUrl(config('services.productos.url'))->timeout(3)
+                ->withHeaders(array_filter(['X-Request-Id' => request()->header('X-Request-Id')]))
                 ->get('/api/productos/' . $productoId);
         } catch (ConnectionException) {
             return response()->json(['error' => 'Productos no responde.'], 503);
