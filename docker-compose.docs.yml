@@ -1,0 +1,24 @@
+# Visor de la documentación OpenAPI (RNF08), con "Try it out" contra el gateway.
+#   docker compose -f docker-compose.yml -f docker-compose.docs.yml up -d swagger-ui
+# Abrir http://localhost:8089, iniciar sesión con POST /api/usuarios/login y pegar el token en "Authorize".
+services:
+  swagger-ui:
+    image: swaggerapi/swagger-ui:v5.17.14
+    container_name: sisinv-swagger
+    ports:
+      - "8089:8080"
+    environment:
+      URLS: >-
+        [
+          {"url": "/specs/gateway.yaml", "name": "API Gateway"},
+          {"url": "/specs/usuarios.yaml", "name": "ms-usuarios"},
+          {"url": "/specs/productos.yaml", "name": "ms-productos"},
+          {"url": "/specs/proveedores.yaml", "name": "ms-proveedores"},
+          {"url": "/specs/inventario.yaml", "name": "ms-inventario"},
+          {"url": "/specs/ordenes.yaml", "name": "ms-ordenes"}
+        ]
+      URLS_PRIMARY_NAME: "API Gateway"
+    volumes:
+      - ./docs/openapi:/usr/share/nginx/html/specs:ro
+    networks:
+      - sisinv-net
