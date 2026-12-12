@@ -170,7 +170,7 @@ def validar_producto(producto_id):
     try:
         respuesta = requests.get(
             f"{MS_PRODUCTOS_URL}/api/productos/{producto_id}",
-            headers={"Accept": "application/json"},
+            headers={"Accept": "application/json", "X-Request-Id": getattr(_g, "_request_id", "")},
             timeout=TIMEOUT_PRODUCTOS,
         )
     except requests.RequestException:

@@ -12,7 +12,10 @@ class RequestLoggingMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         $inicio = microtime(true);
-        $requestId = $request->header('X-Request-Id') ?: (string) Str::uuid();
+        // El id que manda el cliente se reenvia a los servicios y aparece en sus logs: solo se acepta con un
+        // formato acotado; si no, se genera uno.
+        $recibido = (string) $request->header('X-Request-Id');
+        $requestId = preg_match('/^[A-Za-z0-9._-]{8,64}$/', $recibido) ? $recibido : (string) Str::uuid();
         $request->headers->set('X-Request-Id', $requestId);
 
         $response = $next($request);
