@@ -9,7 +9,7 @@ Microservicio de inventario de SisInv: bodegas, stock, movimientos, traslados y 
 | `existencias` | Saldo actual por (bodega, producto) y su `stock_minimo`. Su fila se bloquea (`SELECT … FOR UPDATE`) antes de cualquier cambio. |
 | `movimientos` | Libro auditable: tipo, delta con signo, saldo posterior, motivo, referencia, usuario y fecha. Alimenta el Kardex. |
 | `traslados`, `traslado_detalles` | Traslados entre bodegas y sus líneas. |
-| `bodegas`, `recepciones` | Ubicaciones, y órdenes de compra ya recibidas (idempotencia). |
+| `bodegas`, `recepciones` | Ubicaciones, y entregas de órdenes de compra ya registradas (idempotencia por `recepcion_id`). |
 
 Todo cambio de stock pasa por `App\Services\InventarioService`, que actualiza el saldo y registra el movimiento en la misma transacción. Por eso el saldo nunca queda negativo aunque haya peticiones simultáneas (con 50 salidas concurrentes sobre 10 unidades, exactamente 10 se aceptan y 40 reciben 409).
 
@@ -37,7 +37,7 @@ Tipos de movimiento: `ENTRADA`, `SALIDA`, `AJUSTE`, `DEVOLUCION_CLIENTE`, `DEVOL
 | `GET alertas` | todos | Productos por debajo de su mínimo (`?bodega_id=`). |
 | `GET bodegas/{b}/productos/{p}/kardex` | todos | Historial de un producto en una bodega. |
 | `GET movimientos` | todos | Historial global. Filtros: `bodega_id`, `producto_id`, `usuario_id`, `tipo`, `desde`, `hasta` (UTC); paginación `limite` (máx. 500) y `pagina`. |
-| `POST recepciones` | interno | Solo ms-ordenes, con `X-Ordenes-Key`. Idempotente por `orden_id`. |
+| `POST recepciones` | interno | Solo ms-ordenes, con `X-Ordenes-Key`. Idempotente por `recepcion_id`: una orden puede recibirse en varias entregas parciales. |
 
 ## Notas
 

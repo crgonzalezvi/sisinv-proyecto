@@ -258,6 +258,7 @@ class InventarioController extends Controller
 
         $datos = $request->validate([
             'orden_id' => 'required|uuid',
+            'recepcion_id' => 'nullable|uuid',
             'bodega_id' => 'required|integer|exists:bodegas,id',
             'detalles' => 'required|array|min:1',
             'detalles.*.producto_id' => 'required|uuid|distinct',
@@ -265,7 +266,9 @@ class InventarioController extends Controller
         ]);
 
         return DB::transaction(function () use ($datos, $request) {
+            // Cada entrega de una orden tiene su recepcion_id; sin el, la orden se recibe de una sola vez.
             $recepcion = [
+                'recepcion_id' => $datos['recepcion_id'] ?? $datos['orden_id'],
                 'orden_id' => $datos['orden_id'],
                 'bodega_id' => $datos['bodega_id'],
                 'huella' => hash('sha256', json_encode($datos['detalles'])),
