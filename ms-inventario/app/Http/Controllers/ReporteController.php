@@ -56,6 +56,7 @@ class ReporteController extends Controller
                 'nombre' => $prod['nombre'] ?? 'Producto sin catálogo',
                 'categoria' => $prod['categoria'] ?? 'Sin categoría',
                 'unidad_medida' => $prod['unidad_medida'] ?? 'unidad',
+                'producto_activo' => $prod['activo'] ?? null,
                 'stock' => $stock,
                 'stock_minimo' => $minimo,
                 'precio_unitario' => $precio,
@@ -116,6 +117,7 @@ class ReporteController extends Controller
                 'sku' => $prod['sku'] ?? substr($fila->producto_id, 0, 8),
                 'nombre' => $prod['nombre'] ?? 'Producto sin catálogo',
                 'categoria' => $prod['categoria'] ?? 'Sin categoría',
+                'producto_activo' => $prod['activo'] ?? null,
                 'stock' => $stock,
                 'precio_unitario' => $precio,
                 'valor_total' => $valor,
@@ -276,7 +278,8 @@ class ReporteController extends Controller
             $resp = Http::baseUrl(config('services.productos.url'))
                 ->withHeaders($headers)
                 ->timeout(3)
-                ->get('/api/productos');
+                // El catalogo por defecto solo trae productos activos; uno dado de baja puede conservar stock.
+                ->get('/api/productos', ['activo' => 'all']);
 
             if (! $resp->successful()) {
                 return null;
