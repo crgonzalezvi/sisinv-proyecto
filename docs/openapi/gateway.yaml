@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info:
+  title: SisInv - API Gateway
+  version: 1.0.0
+  description: |
+    Único punto de entrada al sistema (RNF09). Valida el JWT (HS256, firma y expiración), aplica la política de
+    permisos por rol, reenvía la petición al microservicio que corresponde y la protege con timeouts, reintentos
+    de lecturas y un circuit breaker por servicio (RNF17).
+
+    **Enrutamiento.** `/api/{servicio}/{ruta}` se reenvía a ese servicio: `usuarios`, `productos`, `proveedores`,
+    `inventario` y `ordenes`. `/api/reportes/*` es un alias de `/api/inventario/reportes/*`. Los contratos de cada
+    servicio están en sus propios archivos.
+
+    **Identidad.** Tras validar el token, el gateway envía a los servicios `X-Usuario-Id` y `X-Usuario-Rol`,
+    construidos desde el JWT; las cabeceras del mismo nombre que mande el cliente se descartan.
+
+    **Trazabilidad.** Cada respuesta trae `X-Request-Id`. Si el cliente envía uno con formato `[A-Za-z0-9._-]{8,64}`
+    se conserva; si no, se genera. El mismo id aparece en los logs de todos los servicios implicados.
+
+    **Resiliencia.** Respuestas 503 propias del gateway: servicio sin responder o fuera de plazo, y circuito abierto
+    (`X-Circuit-Breaker: OPEN`). Un 503 que devuelve un servicio sano por una dependencia caída no abre el circuito.
+servers:
+  - url: http://localhost:8000
+paths:
+  /api/health:
+    get:
+      summary: Estado del gateway y de sus circuit breakers
+      description: Público. Informa la configuración de resiliencia y el estado del circuito de cada servicio; no sondea los servicios.
+      security: []
+      responses:
+        '200':
+          description: Estado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: UP }
+                  gateway: { type: string }
+                  resiliencia:
+                    type: object
+                    properties:
+                      timeout_segundos: { type: integer }
+                      connect_timeout_segundos: { type: integer }
+                      reintentos_idempotentes: { type: integer }
+                      umbral_circuit_breaker: { type: integer }
+                      cooldown_segundos: { type: integer }
+                  servicios:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        circuit_breaker: { type: string, enum: [OPEN, CLOSED] }
+                        fallos_consecutivos: { type: integer }
+                        reapertura_en_segundos: { type: integer }
+  /up:
+    get:
+      summary: Comprobación de vida (la usan los probes de Kubernetes)
+      security: []
+      responses:
+        '200': { description: El proceso está arriba. }
+  /api/{servicio}/{ruta}:
+    parameters:
+      - name: servicio
+        in: path
+        required: true
+        schema: { type: string, enum: [usuarios, productos, proveedores, inventario, ordenes, reportes] }
+      - name: ruta
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Reenvío al microservicio
+      description: Se aplica a todos los métodos HTTP. Las rutas públicas son `POST usuarios/login`, `registro`, `recuperar-password` y `restablecer-password`.
+      responses:
+        '401':
+          description: Sin token, firma inválida, algoritmo distinto de HS256 o token vencido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: El rol del usuario no permite la operación.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Servicio desconocido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Servicio sin responder, fuera de plazo o con el circuito abierto.
+          headers:
+            X-Circuit-Breaker: { schema: { type: string, enum: [OPEN, CLOSED] } }
+            X-Request-Id: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  servicio: { type: string }
+                  request_id: { type: string }
+                  circuit_breaker: { type: string }
+                  reintentar_en_segundos: { type: integer }
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }

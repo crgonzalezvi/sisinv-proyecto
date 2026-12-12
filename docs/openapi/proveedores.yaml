@@ -1,0 +1,177 @@
+openapi: 3.0.3
+info:
+  title: SisInv - ms-proveedores
+  version: 1.0.0
+  description: |
+    Proveedores y su asociación con productos (relación N:M). Valida el JWT por su cuenta: la consulta es para
+    cualquier usuario autenticado y las escrituras solo para administradores. Los errores usan `{codigo, mensaje}`.
+servers:
+  - url: http://localhost:8000
+    description: API Gateway (único punto de entrada)
+paths:
+  /api/proveedores:
+    get:
+      summary: Listar proveedores activos
+      parameters:
+        - { name: buscar, in: query, schema: { type: string }, description: Razón social o identificación tributaria }
+        - { name: producto_id, in: query, schema: { type: string }, description: Solo los proveedores asociados a este producto }
+      responses:
+        '200':
+          description: Proveedores ordenados por razón social.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Proveedor' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Registrar un proveedor (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [razon_social, identificacion_tributaria]
+              properties:
+                identificacion_tributaria: { type: string }
+                razon_social: { type: string }
+                contacto: { type: string }
+                correo: { type: string, format: email }
+                telefono: { type: string }
+                direccion: { type: string }
+      responses:
+        '201':
+          description: Proveedor creado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/proveedores/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Consultar un proveedor
+      responses:
+        '200':
+          description: Proveedor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Actualizar un proveedor (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                identificacion_tributaria: { type: string }
+                razon_social: { type: string }
+                contacto: { type: string }
+                correo: { type: string, format: email }
+                telefono: { type: string }
+                direccion: { type: string }
+      responses:
+        '200':
+          description: Proveedor actualizado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Dar de baja un proveedor (administrador, baja lógica)
+      responses:
+        '204': { description: Proveedor dado de baja. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/proveedores/{id}/productos:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Productos asociados a un proveedor
+      responses:
+        '200':
+          description: Asociaciones, de la más antigua a la más reciente.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Asociacion' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Asociar un producto a un proveedor (administrador)
+      description: Valida en ms-productos que el producto exista y esté activo (timeout de 5 s).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [producto_id]
+              properties:
+                producto_id: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Asociado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Asociacion' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'Ya estaba asociado, o el proveedor está dado de baja.', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorProveedores' } } } }
+        '422': { description: El producto no existe o está dado de baja., content: { application/json: { schema: { $ref: '#/components/schemas/ErrorProveedores' } } } }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/proveedores/{id}/productos/{producto_id}:
+    delete:
+      summary: Quitar la asociación entre un proveedor y un producto (administrador)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: producto_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Asociación eliminada. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Proveedor:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        identificacion_tributaria: { type: string }
+        razon_social: { type: string }
+        contacto: { type: string, nullable: true }
+        correo: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        direccion: { type: string, nullable: true }
+        activo: { type: boolean }
+    Asociacion:
+      type: object
+      properties:
+        producto_id: { type: string, format: uuid }
+        creado_en: { type: string, format: date-time }
+    ErrorProveedores:
+      type: object
+      properties:
+        codigo: { type: string, example: DATOS_INVALIDOS }
+        mensaje: { type: string }
+  responses:
+    Error:
+      description: Error con `codigo` y `mensaje`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorProveedores' }

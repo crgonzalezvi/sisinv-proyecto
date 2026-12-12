@@ -1,0 +1,263 @@
+openapi: 3.0.3
+info:
+  title: SisInv - ms-productos
+  version: 1.0.0
+  description: Catálogo de productos y categorías (con subcategorías). Base de datos propia (db_productos).
+servers:
+  - url: http://localhost:8000
+    description: API Gateway (único punto de entrada)
+tags:
+  - name: Productos
+  - name: Categorías
+    description: Viven bajo /api/productos/categorias porque el gateway enruta por el primer segmento de la ruta.
+paths:
+  /api/productos:
+    get:
+      tags: [Productos]
+      summary: Listar y buscar productos
+      description: Por defecto solo trae los productos activos.
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Texto contenido en el nombre o el SKU }
+        - { name: sku, in: query, schema: { type: string } }
+        - { name: categoria_id, in: query, schema: { type: integer }, description: Incluye las subcategorías }
+        - { name: categoria, in: query, schema: { type: string }, description: Nombre de categoría (sin distinguir mayúsculas) }
+        - { name: proveedor_id, in: query, schema: { type: string } }
+        - { name: activo, in: query, schema: { type: string, enum: ['true', 'false', all], default: 'true' } }
+      responses:
+        '200':
+          description: Productos ordenados por nombre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Producto' }
+        '400': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Productos]
+      summary: Crear un producto
+      description: Si no se indica categoría, se usa «General». `categoria` (texto) busca o crea la categoría por nombre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku, nombre, precio]
+              properties:
+                sku: { type: string, maxLength: 50 }
+                nombre: { type: string, maxLength: 150 }
+                descripcion: { type: string }
+                precio: { type: number, minimum: 0 }
+                unidad_medida: { type: string, maxLength: 20, default: unidad }
+                categoria_id: { type: integer }
+                categoria: { type: string }
+                proveedor_id: { type: string, description: 'Proveedor principal (referencia lógica a ms-proveedores)' }
+      responses:
+        '201':
+          description: Producto creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensaje: { type: string }
+                  producto: { $ref: '#/components/schemas/Producto' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/productos/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Productos]
+      summary: Consultar un producto (también si está dado de baja)
+      responses:
+        '200':
+          description: Producto.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Producto' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Productos]
+      summary: Actualizar un producto (también acepta PUT)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sku: { type: string }
+                nombre: { type: string }
+                descripcion: { type: string }
+                precio: { type: number, minimum: 0 }
+                unidad_medida: { type: string }
+                categoria_id: { type: integer }
+                categoria: { type: string }
+                proveedor_id: { type: string }
+                activo: { type: boolean }
+      responses:
+        '200':
+          description: Producto actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensaje: { type: string }
+                  producto: { $ref: '#/components/schemas/Producto' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Productos]
+      summary: Dar de baja un producto (baja lógica)
+      description: Se conserva para no romper el historial de inventario.
+      responses:
+        '200':
+          description: Producto dado de baja.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensaje: { type: string }
+                  producto: { $ref: '#/components/schemas/Producto' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/productos/categorias:
+    get:
+      tags: [Categorías]
+      summary: Listar categorías
+      parameters:
+        - { name: parent_id, in: query, schema: { type: integer }, description: Solo las hijas de esta categoría }
+        - { name: raiz, in: query, schema: { type: boolean }, description: Solo las de primer nivel }
+      responses:
+        '200':
+          description: Categorías ordenadas por nombre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Categoria' }
+    post:
+      tags: [Categorías]
+      summary: Crear una categoría o subcategoría
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string, maxLength: 100 }
+                descripcion: { type: string }
+                parent_id: { type: integer, nullable: true }
+      responses:
+        '201':
+          description: Categoría creada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensaje: { type: string }
+                  categoria: { $ref: '#/components/schemas/Categoria' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/productos/categorias/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Categorías]
+      summary: Consultar una categoría con sus subcategorías
+      responses:
+        '200':
+          description: Categoría.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Categoria' }
+                  - type: object
+                    properties:
+                      subcategorias:
+                        type: array
+                        items: { $ref: '#/components/schemas/Categoria' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Categorías]
+      summary: Actualizar o mover una categoría (también acepta PUT)
+      description: Rechaza nombres repetidos en el mismo nivel y ciclos en la jerarquía.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: { type: string }
+                descripcion: { type: string }
+                parent_id: { type: integer, nullable: true }
+      responses:
+        '200':
+          description: Categoría actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensaje: { type: string }
+                  categoria: { $ref: '#/components/schemas/Categoria' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Categorías]
+      summary: Eliminar una categoría
+      description: Falla con 409 si tiene subcategorías o productos asociados.
+      responses:
+        '200': { description: Categoría eliminada., content: { application/json: { schema: { type: object, properties: { mensaje: { type: string } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Producto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        nombre: { type: string }
+        descripcion: { type: string, nullable: true }
+        precio: { type: number }
+        unidad_medida: { type: string }
+        categoria_id: { type: integer, nullable: true }
+        categoria: { type: string, nullable: true }
+        proveedor_id: { type: string, nullable: true }
+        activo: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Categoria:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        descripcion: { type: string, nullable: true }
+        parent_id: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }

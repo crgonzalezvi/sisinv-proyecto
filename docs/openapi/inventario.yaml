@@ -1,0 +1,759 @@
+openapi: 3.0.3
+info:
+  title: SisInv - ms-inventario
+  version: 1.0.0
+  description: |
+    Bodegas, stock, movimientos, traslados, alertas y reportes. Base de datos propia (db_inventario).
+
+    Todo cambio de stock bloquea la fila de existencias del producto en la bodega y deja un movimiento auditable
+    (tipo, delta, saldo posterior, motivo, referencia, usuario y fecha), de modo que el saldo nunca queda negativo
+    aunque haya peticiones simultáneas.
+
+    **Permisos.** Administrador: todo. Operador de bodega: consulta, entradas, salidas, devoluciones, traslados y
+    recepción de órdenes. Solo administrador: ajustes, crear/renombrar/eliminar bodegas y configurar el stock mínimo.
+servers:
+  - url: http://localhost:8000
+    description: API Gateway (único punto de entrada)
+tags:
+  - name: Bodegas
+  - name: Stock
+  - name: Movimientos
+  - name: Traslados
+    description: PENDIENTE → EN_TRANSITO → CONFIRMADO. Cada paso es todo o nada.
+  - name: Alertas
+  - name: Reportes
+    description: También disponibles bajo /api/reportes/* (alias del gateway).
+paths:
+  /api/inventario/bodegas:
+    get:
+      tags: [Bodegas]
+      summary: Listar bodegas
+      responses:
+        '200':
+          description: Bodegas ordenadas por nombre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Bodega' }
+    post:
+      tags: [Bodegas]
+      summary: Crear una bodega (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string, maxLength: 255 }
+      responses:
+        '201':
+          description: Bodega creada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bodega' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/bodegas/{bodega}:
+    parameters:
+      - { $ref: '#/components/parameters/Bodega' }
+    get:
+      tags: [Bodegas]
+      summary: Resumen de una bodega
+      responses:
+        '200':
+          description: Bodega con sus totales.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Bodega' }
+                  - type: object
+                    properties:
+                      productos_con_stock: { type: integer }
+                      unidades_totales: { type: integer }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Bodegas]
+      summary: Renombrar una bodega (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string }
+      responses:
+        '200':
+          description: Bodega renombrada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bodega' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Validacion' }
+    delete:
+      tags: [Bodegas]
+      summary: Eliminar una bodega sin stock ni historial (administrador)
+      responses:
+        '200': { description: Bodega eliminada., content: { application/json: { schema: { type: object, properties: { mensaje: { type: string } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/inventario/bodegas/{bodega}/stock:
+    parameters:
+      - { $ref: '#/components/parameters/Bodega' }
+    get:
+      tags: [Stock]
+      summary: Stock de todos los productos de una bodega
+      parameters:
+        - { name: con_stock, in: query, schema: { type: boolean }, description: Omite los productos en cero }
+      responses:
+        '200':
+          description: Stock por producto.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bodega_id: { type: integer }
+                  productos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        producto_id: { type: string, format: uuid }
+                        stock: { type: integer }
+                        stock_minimo: { type: integer }
+                        alerta_stock_bajo: { type: boolean }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/inventario/productos/{producto}/stock:
+    parameters:
+      - { $ref: '#/components/parameters/Producto' }
+    get:
+      tags: [Stock]
+      summary: Stock de un producto en cada bodega, con el total
+      responses:
+        '200':
+          description: Stock por ubicación.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  producto_id: { type: string, format: uuid }
+                  stock_total: { type: integer }
+                  bodegas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        bodega_id: { type: integer }
+                        bodega: { type: string }
+                        stock: { type: integer }
+                        stock_minimo: { type: integer }
+                        alerta_stock_bajo: { type: boolean }
+  /api/inventario/bodegas/{bodega}/productos/{producto}/stock:
+    parameters:
+      - { $ref: '#/components/parameters/Bodega' }
+      - { $ref: '#/components/parameters/Producto' }
+    get:
+      tags: [Stock]
+      summary: Stock de un producto en una bodega
+      responses:
+        '200':
+          description: Stock (0 si nunca hubo movimientos).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stock' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/inventario/bodegas/{bodega}/productos/{producto}/stock-minimo:
+    parameters:
+      - { $ref: '#/components/parameters/Bodega' }
+      - { $ref: '#/components/parameters/Producto' }
+    put:
+      tags: [Alertas]
+      summary: Configurar el stock mínimo de un producto en una bodega (administrador)
+      description: Si el producto aún no tiene existencias en la bodega, valida que exista en ms-productos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stock_minimo]
+              properties:
+                stock_minimo: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Stock con el nuevo umbral.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stock' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/bodegas/{bodega}/productos/{producto}/kardex:
+    parameters:
+      - { $ref: '#/components/parameters/Bodega' }
+      - { $ref: '#/components/parameters/Producto' }
+    get:
+      tags: [Movimientos]
+      summary: Kardex de un producto en una bodega
+      description: Historial completo, del más antiguo al más reciente. No está paginado.
+      responses:
+        '200':
+          description: Kardex.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bodega_id: { type: integer }
+                  producto_id: { type: string, format: uuid }
+                  saldo_actual: { type: integer }
+                  movimientos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Movimiento' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/inventario/entradas:
+    post:
+      tags: [Movimientos]
+      summary: Registrar una entrada de stock
+      description: Valida en ms-productos que el producto exista y esté activo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bodega_id, producto_id, cantidad]
+              properties:
+                bodega_id: { type: integer }
+                producto_id: { type: string, format: uuid }
+                cantidad: { type: integer, minimum: 1 }
+      responses:
+        '201': { $ref: '#/components/responses/MovimientoRegistrado' }
+        '422': { $ref: '#/components/responses/Validacion' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/inventario/salidas:
+    post:
+      tags: [Movimientos]
+      summary: Registrar una salida de stock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bodega_id, producto_id, cantidad]
+              properties:
+                bodega_id: { type: integer }
+                producto_id: { type: string, format: uuid }
+                cantidad: { type: integer, minimum: 1 }
+                motivo: { type: string, maxLength: 255 }
+      responses:
+        '201': { $ref: '#/components/responses/MovimientoRegistrado' }
+        '409': { $ref: '#/components/responses/StockInsuficiente' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/ajustes:
+    post:
+      tags: [Movimientos]
+      summary: Ajustar el saldo según un conteo físico (administrador)
+      description: Deja el saldo en `cantidad_real` y registra la diferencia. Responde 422 si ya coincide.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bodega_id, producto_id, cantidad_real, motivo]
+              properties:
+                bodega_id: { type: integer }
+                producto_id: { type: string, format: uuid }
+                cantidad_real: { type: integer, minimum: 0 }
+                motivo: { type: string, maxLength: 255 }
+      responses:
+        '201': { $ref: '#/components/responses/MovimientoRegistrado' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/devoluciones:
+    post:
+      tags: [Movimientos]
+      summary: Registrar una devolución
+      description: Las de CLIENTE reingresan stock; las de PROVEEDOR lo descuentan (409 si no alcanza).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tipo, bodega_id, producto_id, cantidad, motivo]
+              properties:
+                tipo: { type: string, enum: [CLIENTE, PROVEEDOR] }
+                bodega_id: { type: integer }
+                producto_id: { type: string, format: uuid }
+                cantidad: { type: integer, minimum: 1 }
+                motivo: { type: string, maxLength: 255 }
+                referencia: { type: string, maxLength: 80, description: Documento asociado }
+      responses:
+        '201': { $ref: '#/components/responses/MovimientoRegistrado' }
+        '409': { $ref: '#/components/responses/StockInsuficiente' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/recepciones:
+    post:
+      tags: [Movimientos]
+      summary: Recibir una orden de compra (uso interno de ms-ordenes)
+      description: Requiere la cabecera `X-Ordenes-Key`. Es idempotente por `recepcion_id` (una orden puede recibirse en varias entregas).
+      security: []
+      parameters:
+        - { name: X-Ordenes-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orden_id, bodega_id, detalles]
+              properties:
+                orden_id: { type: string, format: uuid }
+                recepcion_id: { type: string, format: uuid, description: Identifica cada entrega de la orden; si falta se usa orden_id }
+                bodega_id: { type: integer }
+                detalles:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [producto_id, cantidad]
+                    properties:
+                      producto_id: { type: string, format: uuid }
+                      cantidad: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: La orden ya estaba recibida con los mismos datos. }
+        '201': { description: Recepción registrada. }
+        '403': { description: Clave interna inválida. }
+        '409': { description: La orden ya se recibió con otros datos. }
+  /api/inventario/alertas:
+    get:
+      tags: [Alertas]
+      summary: Productos por debajo de su stock mínimo
+      parameters:
+        - { name: bodega_id, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Alertas, las más urgentes primero.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    bodega_id: { type: integer }
+                    bodega: { type: string }
+                    producto_id: { type: string, format: uuid }
+                    stock: { type: integer }
+                    stock_minimo: { type: integer }
+                    faltante: { type: integer }
+  /api/inventario/movimientos:
+    get:
+      tags: [Movimientos]
+      summary: Historial global de movimientos (auditoría)
+      description: Del más reciente al más antiguo. Las fechas se interpretan en UTC.
+      parameters:
+        - { name: bodega_id, in: query, schema: { type: integer } }
+        - { name: producto_id, in: query, schema: { type: string, format: uuid } }
+        - { name: usuario_id, in: query, schema: { type: string, format: uuid } }
+        - name: tipo
+          in: query
+          schema: { $ref: '#/components/schemas/TipoMovimiento' }
+        - { name: desde, in: query, schema: { type: string, format: date } }
+        - { name: hasta, in: query, schema: { type: string, format: date }, description: Una fecha sin hora incluye todo ese día }
+        - { name: limite, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: pagina, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        '200':
+          description: Página de movimientos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  pagina: { type: integer }
+                  limite: { type: integer }
+                  movimientos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Movimiento' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/traslados:
+    get:
+      tags: [Traslados]
+      summary: Listar traslados
+      parameters:
+        - { name: estado, in: query, schema: { $ref: '#/components/schemas/EstadoTraslado' } }
+        - { name: bodega_id, in: query, schema: { type: integer }, description: Origen o destino }
+      responses:
+        '200':
+          description: Hasta 200 traslados, los más recientes primero.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Traslado' }
+    post:
+      tags: [Traslados]
+      summary: Planificar un traslado
+      description: No mueve stock ni lo reserva; la disponibilidad se comprueba al ejecutarlo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bodega_origen_id, bodega_destino_id, detalles]
+              properties:
+                bodega_origen_id: { type: integer }
+                bodega_destino_id: { type: integer, description: Distinta del origen }
+                motivo: { type: string, maxLength: 255 }
+                detalles:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [producto_id, cantidad]
+                    properties:
+                      producto_id: { type: string, format: uuid }
+                      cantidad: { type: integer, minimum: 1 }
+      responses:
+        '201':
+          description: Traslado en estado PENDIENTE.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Traslado' }
+        '422': { $ref: '#/components/responses/Validacion' }
+  /api/inventario/traslados/{traslado}:
+    parameters:
+      - { $ref: '#/components/parameters/Traslado' }
+    get:
+      tags: [Traslados]
+      summary: Consultar un traslado
+      responses:
+        '200':
+          description: Traslado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Traslado' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/inventario/traslados/{traslado}/ejecutar:
+    parameters:
+      - { $ref: '#/components/parameters/Traslado' }
+    post:
+      tags: [Traslados]
+      summary: Ejecutar el traslado (descarga la bodega de origen)
+      description: PENDIENTE → EN_TRANSITO. Si falta stock en alguna línea no se mueve ninguna.
+      responses:
+        '200':
+          description: Traslado en tránsito.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Traslado' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/StockInsuficiente' }
+  /api/inventario/traslados/{traslado}/confirmar:
+    parameters:
+      - { $ref: '#/components/parameters/Traslado' }
+    post:
+      tags: [Traslados]
+      summary: Confirmar el traslado (ingresa en la bodega de destino)
+      description: EN_TRANSITO → CONFIRMADO. Responde 409 si el estado no lo permite.
+      responses:
+        '200':
+          description: Traslado confirmado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Traslado' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/inventario/traslados/{traslado}/cancelar:
+    parameters:
+      - { $ref: '#/components/parameters/Traslado' }
+    post:
+      tags: [Traslados]
+      summary: Cancelar el traslado
+      description: Si ya estaba EN_TRANSITO, devuelve el stock a la bodega de origen (TRASLADO_REVERSO).
+      responses:
+        '200':
+          description: Traslado cancelado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Traslado' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/inventario/reportes/existencias:
+    get:
+      tags: [Reportes]
+      summary: Existencias actuales por bodega y producto
+      description: Valorizadas con el precio actual del catálogo. Responde 503 si ms-productos no está disponible.
+      parameters:
+        - { name: bodega_id, in: query, schema: { type: integer } }
+        - { name: solo_con_stock, in: query, schema: { type: boolean } }
+        - { name: alerta_bajo, in: query, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Existencias y resumen.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resumen:
+                    type: object
+                    properties:
+                      total_registros: { type: integer }
+                      unidades_totales: { type: integer }
+                      quiebres_stock: { type: integer }
+                      alertas_stock_bajo: { type: integer }
+                      valor_total_inventario: { type: number }
+                  existencias:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        bodega_id: { type: integer }
+                        bodega: { type: string }
+                        producto_id: { type: string, format: uuid }
+                        sku: { type: string }
+                        nombre: { type: string }
+                        categoria: { type: string }
+                        unidad_medida: { type: string }
+                        producto_activo: { type: boolean, nullable: true }
+                        stock: { type: integer }
+                        stock_minimo: { type: integer }
+                        precio_unitario: { type: number }
+                        valor_total: { type: number }
+                        quiebre_stock: { type: boolean }
+                        alerta_stock_bajo: { type: boolean }
+                        actualizado_en: { type: string }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/inventario/reportes/valorizacion:
+    get:
+      tags: [Reportes]
+      summary: Valorización del inventario, total y por bodega
+      description: Incluye los productos dados de baja que aún tienen stock. Responde 503 si ms-productos no está disponible.
+      parameters:
+        - { name: bodega_id, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Valorización.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resumen:
+                    type: object
+                    properties:
+                      valor_inventario_total: { type: number }
+                      unidades_totales: { type: integer }
+                      skus_valorizados: { type: integer }
+                      bodegas_activas: { type: integer }
+                  por_bodega:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        bodega_id: { type: integer }
+                        bodega: { type: string }
+                        skus_con_stock: { type: integer }
+                        unidades: { type: integer }
+                        valor_total: { type: number }
+                        participacion_porcentaje: { type: number }
+                  detalle:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        bodega_id: { type: integer }
+                        bodega: { type: string }
+                        producto_id: { type: string, format: uuid }
+                        sku: { type: string }
+                        nombre: { type: string }
+                        categoria: { type: string }
+                        producto_activo: { type: boolean, nullable: true }
+                        stock: { type: integer }
+                        precio_unitario: { type: number }
+                        valor_total: { type: number }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/inventario/reportes/rotacion:
+    get:
+      tags: [Reportes]
+      summary: Rotación de inventario por producto
+      description: |
+        Índice = salidas del periodo / stock actual. Cuenta como salidas las SALIDA y las DEVOLUCION_PROVEEDOR.
+        Clasificación: ALTA (≥ 1), MEDIA (≥ 0,3), BAJA (> 0) o SIN_MOVIMIENTO. Si ms-productos no responde,
+        el reporte se calcula igual sin nombres ni categorías y trae una `advertencia`.
+      parameters:
+        - { name: dias, in: query, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+        - { name: bodega_id, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Rotación.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  advertencia: { type: string }
+                  periodo_dias: { type: integer }
+                  resumen:
+                    type: object
+                    properties:
+                      indice_rotacion_promedio: { type: number }
+                      entradas_totales: { type: integer }
+                      salidas_totales: { type: integer }
+                      productos_alta_rotacion: { type: integer }
+                      productos_sin_movimiento: { type: integer }
+                  productos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        producto_id: { type: string, format: uuid }
+                        sku: { type: string }
+                        nombre: { type: string }
+                        categoria: { type: string }
+                        stock_actual: { type: integer }
+                        entradas: { type: integer }
+                        salidas: { type: integer }
+                        traslados: { type: integer }
+                        ajustes: { type: integer }
+                        indice_rotacion: { type: number }
+                        clasificacion: { type: string, enum: [ALTA, MEDIA, BAJA, SIN_MOVIMIENTO] }
+        '422': { $ref: '#/components/responses/Validacion' }
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Bodega:
+      name: bodega
+      in: path
+      required: true
+      schema: { type: integer }
+    Producto:
+      name: producto
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Traslado:
+      name: traslado
+      in: path
+      required: true
+      schema: { type: integer }
+  schemas:
+    Bodega:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+    Stock:
+      type: object
+      properties:
+        bodega_id: { type: integer }
+        producto_id: { type: string, format: uuid }
+        stock: { type: integer }
+        stock_minimo: { type: integer }
+        alerta_stock_bajo: { type: boolean, description: stock menor que stock_minimo }
+    TipoMovimiento:
+      type: string
+      enum: [ENTRADA, SALIDA, AJUSTE, DEVOLUCION_CLIENTE, DEVOLUCION_PROVEEDOR, TRASLADO_SALIDA, TRASLADO_ENTRADA, TRASLADO_REVERSO]
+    EstadoTraslado:
+      type: string
+      enum: [PENDIENTE, EN_TRANSITO, CONFIRMADO, CANCELADO]
+    Movimiento:
+      type: object
+      properties:
+        id: { type: integer }
+        bodega_id: { type: integer }
+        producto_id: { type: string, format: uuid }
+        tipo_movimiento: { $ref: '#/components/schemas/TipoMovimiento' }
+        cantidad_delta: { type: integer, description: Con signo }
+        saldo_posterior: { type: integer }
+        motivo: { type: string, nullable: true }
+        referencia: { type: string, nullable: true, description: 'orden:<id> o traslado:<id>' }
+        usuario_id: { type: string, nullable: true, description: Quién lo hizo }
+        fecha: { type: string }
+    Traslado:
+      type: object
+      properties:
+        id: { type: integer }
+        estado: { $ref: '#/components/schemas/EstadoTraslado' }
+        bodega_origen_id: { type: integer }
+        bodega_destino_id: { type: integer }
+        motivo: { type: string, nullable: true }
+        creado_por: { type: string, nullable: true }
+        created_at: { type: string }
+        ejecutado_en: { type: string, nullable: true }
+        confirmado_en: { type: string, nullable: true }
+        cancelado_en: { type: string, nullable: true }
+        detalles:
+          type: array
+          items:
+            type: object
+            properties:
+              producto_id: { type: string, format: uuid }
+              cantidad: { type: integer }
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+    Validacion:
+      description: Datos inválidos (formato de Laravel) o regla de negocio incumplida.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string }
+              error: { type: string }
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items: { type: string }
+    StockInsuficiente:
+      description: No hay stock suficiente.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string, example: Stock insuficiente. }
+              producto_id: { type: string, format: uuid }
+              disponible: { type: integer }
+              solicitado: { type: integer }
+    MovimientoRegistrado:
+      description: Movimiento registrado.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              id: { type: integer, description: Id del movimiento }
+              bodega_id: { type: integer }
+              producto_id: { type: string, format: uuid }
+              cantidad: { type: integer }
+              cantidad_real: { type: integer, description: Solo en ajustes }
+              tipo: { type: string, description: Solo en devoluciones }
+              motivo: { type: string }
+              referencia: { type: string }
+              saldo: { type: integer, description: Saldo tras el movimiento }
+              alerta_stock_bajo: { type: boolean }
