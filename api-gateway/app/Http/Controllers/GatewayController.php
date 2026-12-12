@@ -124,7 +124,12 @@ class GatewayController extends Controller
                 'body'  => $request->getContent(),
             ]);
 
-            if ($response->status() >= 500) {
+            // Los servicios responden 503 cuando funcionan pero una dependencia suya (por ejemplo ms-productos)
+            // no responde. Eso no indica que este servicio este caido, asi que no cuenta como fallo ni lo
+            // reinicia: aislarlo bloquearia tambien las operaciones que no usan esa dependencia.
+            if ($response->status() === 503) {
+                // neutral
+            } elseif ($response->status() >= 500) {
                 $this->registrarFalloCircuitBreaker($targetService, $cbKeyFailures, $cbKeyOpenUntil, $threshold, $cooldown, $requestId);
             } else {
                 Cache::store('file')->forget($cbKeyFailures);
@@ -146,7 +151,7 @@ class GatewayController extends Controller
                 'detalle' => $e->getMessage(),
             ], 503)
                 ->header('X-Request-Id', $requestId)
-                ->header('X-Circuit-Breaker', Cache::store('file')->has($cbKeyOpenUntil) ? 'OPEN' : 'HALF_OPEN');
+                ->header('X-Circuit-Breaker', Cache::store('file')->has($cbKeyOpenUntil) ? 'OPEN' : 'CLOSED');
         }
     }
 
