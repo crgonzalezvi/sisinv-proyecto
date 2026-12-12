@@ -174,3 +174,25 @@ tr:hover td { background: #f8fafc; }
 .badge-err { background: #fee2e2; color: #991b1b; }
 .badge-muted { background: #e2e8f0; color: #475569; }
 .empty { text-align: center; padding: 1.8rem; color: #64748b; }
+
+/* Gráficos del dashboard */
+.chart-bars { display: flex; flex-direction: column; gap: 0.55rem; }
+.chart-row { display: grid; grid-template-columns: minmax(80px, 150px) 1fr minmax(70px, auto); gap: 0.7rem; align-items: center; font-size: 0.85rem; }
+.chart-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #334155; }
+.chart-track { background: #e2e8f0; border-radius: 4px; height: 12px; overflow: hidden; }
+.chart-fill { height: 100%; border-radius: 4px; min-width: 2px; transition: width 0.4s ease; }
+.chart-value { text-align: right; font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; }
+.chart-track-doble { display: flex; flex-direction: column; gap: 3px; }
+.chart-track-doble .chart-track { height: 8px; }
+.chart-leyenda { display: flex; gap: 1rem; font-size: 0.78rem; color: #64748b; margin-top: 0.3rem; }
+.chart-leyenda i, .chart-leyenda-lista i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.35rem; }
+.chart-dona { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap; }
+.chart-leyenda-lista { list-style: none; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; flex: 1; min-width: 180px; }
+.chart-leyenda-lista li { display: grid; grid-template-columns: 1fr auto auto; gap: 0.6rem; align-items: center; }
+.chart-leyenda-lista em { font-style: normal; color: #64748b; min-width: 2.6rem; text-align: right; }
+.grid-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.grid-graficos .card { margin-bottom: 0; }
+.live { display: flex; align-items: center; gap: 0.6rem; font-size: 0.8rem; color: #64748b; }
+.live label { display: flex; align-items: center; gap: 0.3rem; cursor: pointer; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; display: inline-block; }
+.live-dot.off { background: #94a3b8; }

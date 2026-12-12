@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, clearToken, extractList, formatMoney, getToken, parseJwt } from './api';
 import AuthView from './components/AuthView';
 import CatalogoView from './components/CatalogoView';
+import { BarrasHorizontales, Dona, StockVsMinimo } from './components/Graficos';
 import InventarioView from './components/InventarioView';
+import OrdenesView from './components/OrdenesView';
 import ProveedoresView from './components/ProveedoresView';
 import ReportesView from './components/ReportesView';
 import UsuariosView from './components/UsuariosView';
@@ -26,12 +28,9 @@ export default function App() {
   const [error, setError] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
-  // Form Orden de Compra
-  const [ordenProvId, setOrdenProvId] = useState('');
-  const [ordenProdId, setOrdenProdId] = useState('');
-  const [ordenCant, setOrdenCant] = useState('10');
-  const [ordenPrecio, setOrdenPrecio] = useState('100000');
-  const [ordenBodegaRecepcion, setOrdenBodegaRecepcion] = useState('1');
+  const [valorizacion, setValorizacion] = useState(null);
+  const [autoRefresco, setAutoRefresco] = useState(true);
+  const [actualizadoEn, setActualizadoEn] = useState(null);
 
   const claims = parseJwt(token);
   const rolId = Number(usuario?.rol_id ?? claims?.rol_id ?? 2);
@@ -67,6 +66,7 @@ export default function App() {
       apiFetch('/api/reportes/existencias'),
       apiFetch('/api/reportes/rotacion?dias=30'),
       apiFetch('/api/health'),
+      apiFetch('/api/reportes/valorizacion'),
     ]);
 
     if (results.some((r) => r.status === 'rejected' && r.reason?.status === 401)) {
@@ -78,68 +78,59 @@ export default function App() {
     if (results[1].status === 'fulfilled') {
       const list = extractList(results[1].value);
       setProductos(list);
-      if (list[0]?.id && !ordenProdId) setOrdenProdId(list[0].id);
     }
     if (results[2].status === 'fulfilled') setCategorias(extractList(results[2].value));
     if (results[3].status === 'fulfilled') {
       const list = extractList(results[3].value);
       setProveedores(list);
-      if (list[0]?.id && !ordenProvId) setOrdenProvId(list[0].id);
     }
     if (results[4].status === 'fulfilled') {
       const list = extractList(results[4].value);
       setBodegas(list);
-      if (list[0]?.id && !ordenBodegaRecepcion) setOrdenBodegaRecepcion(String(list[0].id));
     }
     if (results[5].status === 'fulfilled') setOrdenes(extractList(results[5].value));
     if (results[6].status === 'fulfilled') setAlertas(extractList(results[6].value));
     if (results[7].status === 'fulfilled') setDashExistencias(results[7].value);
     if (results[8].status === 'fulfilled') setDashRotacion(results[8].value);
     if (results[9].status === 'fulfilled') setGatewayHealth(results[9].value);
+    if (results[10].status === 'fulfilled') setValorizacion(results[10].value);
+    setActualizadoEn(new Date());
   };
 
   useEffect(() => {
     if (token) cargarTodo();
   }, [token]);
 
-  const crearOrden = async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/ordenes', {
-        method: 'POST',
-        body: JSON.stringify({
-          proveedor_id: ordenProvId,
-          detalles: [{
-            producto_id: ordenProdId,
-            cantidad_solicitada: parseInt(ordenCant, 10),
-            precio_unitario: Number(ordenPrecio),
-          }],
-        }),
-      });
-      notifyOk('Orden de compra creada correctamente.');
-      await cargarTodo();
-    } catch (err) {
-      notifyErr(err);
-    }
-  };
+  // RF14: el dashboard se refresca solo (cada 30 s, con la pestana visible) sin recargar todo el catalogo.
+  const refrescarDashboard = useCallback(async () => {
+    const resultados = await Promise.allSettled([
+      apiFetch('/api/reportes/existencias'),
+      apiFetch('/api/reportes/rotacion?dias=30'),
+      apiFetch('/api/reportes/valorizacion'),
+      apiFetch('/api/inventario/alertas'),
+      apiFetch('/api/health'),
+    ]);
+    if (resultados.some((r) => r.status === 'rejected' && r.reason?.status === 401)) return handleLogout();
+    const [existencias, rotacion, valor, alertasNuevas, salud] = resultados;
+    if (existencias.status === 'fulfilled') setDashExistencias(existencias.value);
+    if (rotacion.status === 'fulfilled') setDashRotacion(rotacion.value);
+    if (valor.status === 'fulfilled') setValorizacion(valor.value);
+    if (alertasNuevas.status === 'fulfilled') setAlertas(extractList(alertasNuevas.value));
+    if (salud.status === 'fulfilled') setGatewayHealth(salud.value);
+    setActualizadoEn(new Date());
+  }, []);
+  const refrescarRef = useRef(refrescarDashboard);
+  refrescarRef.current = refrescarDashboard;
 
-  const recibirOrden = async (row) => {
-    try {
-      await apiFetch(`/api/ordenes/${row.id}/recepciones`, {
-        method: 'POST',
-        body: JSON.stringify({ bodega_id: parseInt(ordenBodegaRecepcion, 10) }),
-      });
-      notifyOk(`Orden ${row.id.slice(0, 8)}... recibida en bodega #${ordenBodegaRecepcion}.`);
-      await cargarTodo();
-    } catch (err) {
-      notifyErr(err);
-    }
-  };
+  useEffect(() => {
+    if (!token || tab !== 'dashboard' || !autoRefresco) return undefined;
+    const id = setInterval(() => { if (!document.hidden) refrescarRef.current(); }, 30000);
+    return () => clearInterval(id);
+  }, [token, tab, autoRefresco]);
 
   if (!token) return <AuthView onAuthenticated={(jwt) => setTok(jwt)} />;
 
   const prodMap = Object.fromEntries(productos.map((p) => [p.id, p]));
-  const provMap = Object.fromEntries(proveedores.map((p) => [p.id, p.razon_social]));
 
   return (
     <div className="layout">
@@ -178,7 +169,19 @@ export default function App() {
             {tab === 'reportes' && 'Centro de Reportes Analíticos (RF11)'}
             {tab === 'usuarios' && (isAdmin ? 'Gestión de Usuarios (RF07) y Seguridad' : 'Seguridad de mi Cuenta')}
           </h2>
-          <button className="btn btn-secondary" onClick={cargarTodo}>Actualizar datos</button>
+          <div className="row" style={{ gap: '1rem' }}>
+            {tab === 'dashboard' && (
+              <div className="live">
+                <span className={`live-dot ${autoRefresco ? '' : 'off'}`} />
+                <span>{actualizadoEn ? `Actualizado ${actualizadoEn.toLocaleTimeString('es-CO')}` : 'Sin actualizar'}</span>
+                <label>
+                  <input type="checkbox" checked={autoRefresco} onChange={(e) => setAutoRefresco(e.target.checked)} />
+                  Automático (30 s)
+                </label>
+              </div>
+            )}
+            <button className="btn btn-secondary" onClick={cargarTodo}>Actualizar datos</button>
+          </div>
         </div>
 
         {error && <div className="alert alert-err">{error}</div>}
@@ -210,6 +213,46 @@ export default function App() {
                   {gatewayHealth?.status === 'UP' ? 'Conectado (UP)' : 'Conectado (JWT)'}
                 </div>
                 <div className="stat-sub">Productos: {productos.length} · Proveedores: {proveedores.length} · Órdenes: {ordenes.length}</div>
+              </div>
+            </div>
+
+            <div className="grid-graficos">
+              <div className="card">
+                <h3>Valor del inventario por bodega</h3>
+                <BarrasHorizontales
+                  datos={(valorizacion?.por_bodega || []).map((b) => ({ clave: b.bodega_id, etiqueta: b.bodega, valor: b.valor_total }))}
+                  formato={formatMoney}
+                  vacio="Aún no hay stock valorizado."
+                />
+              </div>
+              <div className="card">
+                <h3>Valor por categoría</h3>
+                <Dona
+                  datos={Object.entries(
+                    (dashExistencias?.existencias || []).reduce((acc, e) => ({ ...acc, [e.categoria]: (acc[e.categoria] || 0) + e.valor_total }), {})
+                  ).map(([etiqueta, valor]) => ({ etiqueta, valor })).sort((a, b) => b.valor - a.valor).slice(0, 6)}
+                  formato={formatMoney}
+                  vacio="Aún no hay stock valorizado."
+                />
+              </div>
+              <div className="card">
+                <h3>Rotación: más salidas (30 días)</h3>
+                <BarrasHorizontales
+                  datos={(dashRotacion?.productos || []).filter((p) => p.salidas > 0).sort((a, b) => b.salidas - a.salidas).slice(0, 5)
+                    .map((p) => ({ clave: p.producto_id, etiqueta: p.nombre || p.sku, valor: p.salidas }))}
+                  formato={(v) => `${v} u.`}
+                  vacio="Sin salidas en los últimos 30 días."
+                />
+              </div>
+              <div className="card">
+                <h3>Stock bajo el mínimo</h3>
+                <StockVsMinimo
+                  items={alertas.slice(0, 6).map((a) => ({
+                    etiqueta: `${prodMap[a.producto_id]?.nombre || a.producto_id.slice(0, 8)} · ${a.bodega}`,
+                    stock: a.stock,
+                    minimo: a.stock_minimo,
+                  }))}
+                />
               </div>
             </div>
 
@@ -299,85 +342,16 @@ export default function App() {
         )}
 
         {tab === 'ordenes' && (
-          <>
-            {isAdmin && (
-              <form className="card" onSubmit={crearOrden}>
-                <h3>Nueva Orden de Compra</h3>
-                <div className="row">
-                  <div className="field">
-                    <label>Proveedor</label>
-                    <select value={ordenProvId} onChange={(e) => setOrdenProvId(e.target.value)} required>
-                      <option value="">Selecciona proveedor...</option>
-                      {proveedores.map((pv) => <option key={pv.id} value={pv.id}>{pv.razon_social}</option>)}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label>Producto</label>
-                    <select value={ordenProdId} onChange={(e) => setOrdenProdId(e.target.value)} required>
-                      <option value="">Selecciona producto...</option>
-                      {productos.filter((p) => p.activo !== false).map((p) => (
-                        <option key={p.id} value={p.id}>{p.sku} — {p.nombre}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field" style={{ maxWidth: '120px' }}>
-                    <label>Cantidad</label>
-                    <input type="number" min="1" value={ordenCant} onChange={(e) => setOrdenCant(e.target.value)} required />
-                  </div>
-                  <div className="field" style={{ maxWidth: '150px' }}>
-                    <label>Precio unitario</label>
-                    <input type="number" min="0" value={ordenPrecio} onChange={(e) => setOrdenPrecio(e.target.value)} required />
-                  </div>
-                  <button className="btn" type="submit">Crear orden</button>
-                </div>
-              </form>
-            )}
-
-            <div className="card">
-              <div className="row" style={{ marginBottom: '1rem', justifyContent: 'space-between' }}>
-                <h3 style={{ marginBottom: 0 }}>Listado de Órdenes de Compra</h3>
-                <div className="field" style={{ maxWidth: '240px' }}>
-                  <label>Bodega destino para recepción</label>
-                  <select value={ordenBodegaRecepcion} onChange={(e) => setOrdenBodegaRecepcion(e.target.value)}>
-                    {bodegas.map((b) => <option key={b.id} value={b.id}>#{b.id} — {b.nombre}</option>)}
-                  </select>
-                </div>
-              </div>
-              {!ordenes.length ? <div className="empty">No hay órdenes registradas.</div> : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table>
-                    <thead>
-                      <tr><th>ID</th><th>Proveedor</th><th>Productos</th><th>Estado</th><th>Bodega</th><th>Acción</th></tr>
-                    </thead>
-                    <tbody>
-                      {ordenes.map((o) => (
-                        <tr key={o.id}>
-                          <td>{o.id.slice(0, 8)}...</td>
-                          <td>{provMap[o.proveedor_id] || o.proveedor_id.slice(0, 8)}</td>
-                          <td>
-                            {(o.detalles || []).map((d) => `${prodMap[d.producto_id]?.sku || d.producto_id.slice(0, 6)} x${d.cantidad_solicitada}`).join(', ')}
-                          </td>
-                          <td>
-                            <span className={`badge ${o.estado === 'RECIBIDA' ? 'badge-ok' : 'badge-warn'}`}>{o.estado}</span>
-                          </td>
-                          <td>{o.bodega_id ? `#${o.bodega_id}` : '—'}</td>
-                          <td>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              disabled={o.estado === 'RECIBIDA'}
-                              onClick={() => recibirOrden(o)}
-                            >
-                              {o.estado === 'RECIBIDA' ? 'Recibida ✓' : 'Recibir en bodega'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </>
+          <OrdenesView
+            isAdmin={isAdmin}
+            ordenes={ordenes}
+            proveedores={proveedores}
+            productos={productos}
+            bodegas={bodegas}
+            onReload={cargarTodo}
+            notifyOk={notifyOk}
+            notifyErr={notifyErr}
+          />
         )}
 
         {tab === 'reportes' && <ReportesView bodegas={bodegas} notifyErr={notifyErr} />}
