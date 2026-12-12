@@ -1,0 +1,41 @@
+# Escalado horizontal independiente (RNF05) para los servicios sin estado local. Requiere metrics-server
+# (en Minikube: `minikube addons enable metrics-server`). ms-proveedores y ms-ordenes quedan en 1 replica
+# porque guardan su base SQLite en un volumen ReadWriteOnce.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ms-inventario
+  namespace: sisinv
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: ms-inventario }
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-gateway
+  namespace: sisinv
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api-gateway }
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ms-productos
+  namespace: sisinv
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: ms-productos }
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

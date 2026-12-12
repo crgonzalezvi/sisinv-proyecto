@@ -13,22 +13,31 @@ spec:
     spec:
       containers:
         - name: ms-inventario
-          image: sisinv-proyecto-ms-inventario:latest
+          image: sisinv-proyecto-ms-inventarioatest
           imagePullPolicy: Never
           command: ["sh", "-c", "php artisan migrate --force && apache2-foreground"]
           ports: [{ containerPort: 8004 }]
+          envFrom:
+            - configMapRef: { name: sisinv-config }
           env:
-            - { name: APP_ENV, value: "local" }
-            - { name: APP_DEBUG, value: "true" }
             - { name: APP_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: INVENTARIO_APP_KEY } } }
             - { name: DB_CONNECTION, value: "mysql" }
-            - { name: DB_HOST, value: "mysql" }
-            - { name: DB_PORT, value: "3306" }
             - { name: DB_DATABASE, value: "db_inventario" }
             - { name: DB_USERNAME, value: "root" }
             - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: MYSQL_ROOT_PASSWORD } } }
             - { name: ORDENES_INTERNAL_KEY, valueFrom: { secretKeyRef: { name: sisinv-secrets, key: ORDENES_INTERNAL_KEY } } }
-            - { name: MS_PRODUCTOS_URL, value: "http://ms-productos:8002" }
+          readinessProbe:
+            httpGet: { path: /up, port: 8004 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /up, port: 8004 }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 384Mi }
 ---
 apiVersion: v1
 kind: Service

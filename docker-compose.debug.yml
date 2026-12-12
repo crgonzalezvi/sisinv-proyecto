@@ -1,0 +1,14 @@
+# Solo para depurar en local: publica los puertos de los microservicios, saltandose el API Gateway.
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d
+# No usar fuera de la maquina de desarrollo (RNF09: todo el trafico debe pasar por el gateway).
+services:
+  ms-usuarios:
+    ports: ["127.0.0.1:8001:8001"]
+  ms-productos:
+    ports: ["127.0.0.1:8002:8002"]
+  ms-proveedores:
+    ports: ["127.0.0.1:8003:8003"]
+  ms-inventario:
+    ports: ["127.0.0.1:8004:8004"]
+  ms-ordenes:
+    ports: ["127.0.0.1:8005:8005"]
