@@ -115,7 +115,79 @@
 | **Nivel de intervención humana** | Alto |
 | **Resultado / aprendizaje** | **Usado tal cual:** script Python ejecutado por entrada estándar contra `http://192.168.49.2:30800` para poblar 1 operador RBAC, 5 categorías jerárquicas, 3 proveedores, 9 productos (1 dado de baja lógica), 3 bodegas, entradas, salidas, ajuste físico, devolución, alertas de stock bajo, 1 quiebre de stock, traslados en los 3 estados y 3 órdenes de compra (1 recibida y 2 pendientes). **Modificado / validado:** se ejecutó `php artisan migrate:status` confirmando `2026_12_12_000000_recepciones_parciales` como `[1] Ran`, se creó el administrador con `usuarios:crear-admin`, se comprobó el resumen generado por `/api/reportes/existencias` y `/api/reportes/rotacion`, y se eliminó manualmente el pod de `ms-ordenes` (`kubectl delete pod -n sisinv -l app=ms-ordenes`), verificando su recreación automática y la conservación íntegra de los datos en el volumen `ordenes-pvc`. **Aprendizaje:** poblar el sistema a través del propio API Gateway valida de forma simultánea autenticación JWT, reglas de negocio entre microservicios y persistencia real en volúmenes Kubernetes. |
 
+## 10/12/2026 · Miguel Ángel Ocampo Loaiza
+
+| Campo | Registro |
+| --- | --- |
+| **Fecha** | 10/12/2026 |
+| **Integrante** | Miguel Ángel Ocampo Loaiza |
+| **Herramienta de IA** | Claude Code |
+| **Tarea / actividad apoyada** | Catálogo jerárquico, CRUD de productos y filtros en `ms-productos` (`feat/productos-categorias`, PR #5) y asociación de proveedores con productos en `ms-proveedores` (`feat/proveedores-asociacion`, PR #6). |
+| **Prompt utilizado (resumen)** | "[Ajustar según prompt real] Implementa categorías y filtros de búsqueda en `ms-productos` con precarga de la aplicación en Gunicorn, asocia proveedores con productos en `ms-proveedores` y almacena la base SQLite en volumen persistente." |
+| **Nivel de intervención humana** | [Completar: Alto / Medio / Bajo] |
+| **Resultado / aprendizaje** | **Usado tal cual:** [Completar qué se conservó sin cambios de Claude Code]. **Modificado / validado:** se implementaron y verificaron categorías, filtros en el catálogo, precarga con Gunicorn en `ms-productos`, asociación de proveedores con productos en `ms-proveedores` y persistencia de SQLite en volumen (`PR #5` y `PR #6`). **Aprendizaje:** [Completar aprendizaje técnico clave sobre catálogo, asociación con proveedores y persistencia en volumen]. |
+
+## 10/12/2026 · Miguel Ángel Ocampo Loaiza
+
+| Campo | Registro |
+| --- | --- |
+| **Fecha** | 10/12/2026 |
+| **Integrante** | Miguel Ángel Ocampo Loaiza |
+| **Herramienta de IA** | Claude Code |
+| **Tarea / actividad apoyada** | Validación de firma y expiración JWT, control de acceso por roles en Gateway (`RF07`), gestión de usuarios/perfil/contraseña (`RF08`) y endurecimiento de registro público (`feat/auth-roles`, PR #7). |
+| **Prompt utilizado (resumen)** | "[Ajustar según prompt real] Valida firma y expiración de JWT en `api-gateway` sin sesiones en BD, aplica control de acceso por roles (`RF07`), añade gestión de usuarios, perfil y contraseña (`RF08`) y bloquea la autoasignación de rol en el registro público." |
+| **Nivel de intervención humana** | [Completar: Alto / Medio / Bajo] |
+| **Resultado / aprendizaje** | **Usado tal cual:** [Completar qué se conservó sin cambios de Claude Code]. **Modificado / validado:** se aplicaron la validación de JWT, eliminación de sesiones en base de datos del Gateway, reglas RBAC, comando de creación de administradores, gestión de perfil/contraseña y bloqueo de autoasignación de rol en registro (`PR #7`). **Aprendizaje:** [Completar aprendizaje técnico clave sobre seguridad JWT, RBAC y prevención de escalada de privilegios]. |
+
+## 10/12/2026 · Miguel Ángel Ocampo Loaiza
+
+| Campo | Registro |
+| --- | --- |
+| **Fecha** | 10/12/2026 |
+| **Integrante** | Miguel Ángel Ocampo Loaiza |
+| **Herramienta de IA** | Claude Code |
+| **Tarea / actividad apoyada** | Libro de movimientos con saldos acumulados (`RF10`), salidas, ajustes y devoluciones (`RF04`, `RF13`), umbrales y alertas (`RF09`), bodegas/stock (`RF05`), traslados entre bodegas (`RF15`) y persistencia SQLite en `ms-ordenes` (`feat/inventario-movimientos`, PR #8). |
+| **Prompt utilizado (resumen)** | "[Ajustar según prompt real] Refactoriza `ms-inventario` a un libro de movimientos con saldos, agrega salidas, ajustes, devoluciones, umbrales de stock mínimo, traslados entre bodegas (`RF15`) y permisos para operadores, y guarda la SQLite de `ms-ordenes` en volumen persistente." |
+| **Nivel de intervención humana** | [Completar: Alto / Medio / Bajo] |
+| **Resultado / aprendizaje** | **Usado tal cual:** [Completar qué se conservó sin cambios de Claude Code]. **Modificado / validado:** se integraron el ledger de movimientos y saldos, operaciones de salida/ajuste/devolución, alertas de stock mínimo, traslados entre bodegas con habilitación para operadores en Gateway y ruta de SQLite en volumen persistente para `ms-ordenes` (`PR #8`). **Aprendizaje:** [Completar aprendizaje técnico clave sobre ledger de movimientos, traslados entre bodegas y persistencia en PVC]. |
+
+## 12/12/2026 · Miguel Ángel Ocampo Loaiza
+
+| Campo | Registro |
+| --- | --- |
+| **Fecha** | 12/12/2026 |
+| **Integrante** | Miguel Ángel Ocampo Loaiza |
+| **Herramienta de IA** | Claude Code |
+| **Tarea / actividad apoyada** | Revisión y endurecimiento de reportes (`RF11`), Circuit Breaker, logging de usuario JWT y propagación de `X-Request-Id` entre servicios (`fix/review-reportes-gateway`, PR #9). |
+| **Prompt utilizado (resumen)** | "[Ajustar según prompt real] Revisa los reportes en `ms-inventario` para valorar productos inactivos y fallar si el catálogo no está disponible, evita disparar el Circuit Breaker por fallos de dependencia, registra el usuario desde el JWT validado y propaga `X-Request-Id` entre servicios." |
+| **Nivel de intervención humana** | [Completar: Alto / Medio / Bajo] |
+| **Resultado / aprendizaje** | **Usado tal cual:** [Completar qué se conservó sin cambios de Claude Code]. **Modificado / validado:** se ajustaron la valoración de productos inactivos y el manejo de indisponibilidad del catálogo en reportes, el comportamiento del Circuit Breaker ante fallos de dependencia, el registro del usuario autenticado por JWT y la propagación de `X-Request-Id` en llamadas internas (`PR #9`). **Aprendizaje:** [Completar aprendizaje técnico clave sobre resiliencia, trazabilidad y consistencia en reportes]. |
+
+## 12/12/2026 · Miguel Ángel Ocampo Loaiza
+
+| Campo | Registro |
+| --- | --- |
+| **Fecha** | 12/12/2026 |
+| **Integrante** | Miguel Ángel Ocampo Loaiza |
+| **Herramienta de IA** | Claude Code |
+| **Tarea / actividad apoyada** | Ampliación de escenarios de rendimiento con Locust (`RNF11`) para inventario y reportes y script unificado de ejecución (`test/rendimiento-actualizado`, PR #10). |
+| **Prompt utilizado (resumen)** | "[Ajustar según prompt real] Agrega escenarios de Locust para inventario y reportes (`endpoints_inventario.py` y `endpoints_restantes.py`) y crea `ejecutar_todo.sh` para ejecutar carga, estrés y capacidad y regenerar el dashboard de rendimiento." |
+| **Nivel de intervención humana** | [Completar: Alto / Medio / Bajo] |
+| **Resultado / aprendizaje** | **Usado tal cual:** [Completar qué se conservó sin cambios de Claude Code]. **Modificado / validado:** se incorporaron los nuevos escenarios de inventario y reportes, el script `tests/rendimiento/ejecutar_todo.sh` y la regeneración del dashboard de rendimiento bajo perfiles de 5, 20 y 40 usuarios (`PR #10`). **Aprendizaje:** [Completar aprendizaje técnico clave sobre diseño de pruebas de carga/estrés/capacidad y aislamiento de datos de prueba]. |
+
+## 12/12/2026 · Miguel Ángel Ocampo Loaiza
+
+| Campo | Registro |
+| --- | --- |
+| **Fecha** | 12/12/2026 |
+| **Integrante** | Miguel Ángel Ocampo Loaiza |
+| **Herramienta de IA** | Claude Code |
+| **Tarea / actividad apoyada** | Imágenes multi-stage, endurecimiento de manifiestos Kubernetes y HPA (`chore/docker-k8s-hardening`, PR #11), recepciones parciales/cancelación (`RF06`) y dashboard en vivo (`RF14`, PR #12), y contratos OpenAPI + `README.md` (`RNF08`, PR #13). |
+| **Prompt utilizado (resumen)** | "[Ajustar según prompt real] Crea builds multi-stage y endurece los manifiestos de Kubernetes y HPA, implementa recepciones parciales y cancelación de órdenes (`RF06`) con gráficos de actualización periódica (`RF14`), y genera las especificaciones OpenAPI, Swagger UI y `README.md`." |
+| **Nivel de intervención humana** | [Completar: Alto / Medio / Bajo] |
+| **Resultado / aprendizaje** | **Usado tal cual:** [Completar qué se conservó sin cambios de Claude Code]. **Modificado / validado:** se integraron las mejoras de imágenes/manifiestos K8s y `k8s/09-hpa.yaml` (`PR #11`), la migración `2026_12_12_000000_recepciones_parciales.php`, `OrdenesView.jsx` y `Graficos.jsx` (`PR #12`), y los contratos `docs/openapi/*.yaml`, `docker-compose.docs.yml` y `README.md` (`PR #13`). **Aprendizaje:** [Completar aprendizaje técnico clave sobre empaquetado de contenedores, contratos API y entrega final]. |
+
 ## Balance crítico del uso de IA – Entrega N.° 4
 
-* **Aportes donde la IA aceleró el desarrollo:** estructuración de manifiestos Kubernetes, generación de *boilerplate* de reportes y middlewares de correlación (`X-Request-Id`), modularización de componentes React y creación de scripts efímeros de población de datos para pruebas integrales.
-* **Decisiones y controles asumidos por el equipo:** diseño de la separación de credenciales sin exponer `.env` en Git, resolución de incidentes dependientes del entorno local (`containerd` frente a `docker-env`, permisos `0755` en `ConfigMap` de inicialización y corrección de tags YAML), verificación empírica del aislamiento MySQL (`ERROR 1044`) y validación de flujos funcionales, RBAC, HPA y *self-healing* sobre el clúster real.
+- **Aportes donde la IA aceleró el desarrollo:** estructuración de manifiestos Kubernetes, generación de *boilerplate* de reportes y middlewares de correlación (`X-Request-Id`), modularización de componentes React, ampliación de escenarios en Locust, especificaciones OpenAPI y creación de scripts efímeros de población de datos para pruebas integrales.
+- **Decisiones y controles asumidos por el equipo:** diseño de la separación de credenciales sin exponer `.env` en Git, resolución de incidentes dependientes del entorno local (`containerd` frente a `docker-env`, permisos `0755` en `ConfigMap` de inicialización y corrección de tags YAML), verificación empírica del aislamiento MySQL (`ERROR 1044`) y validación de flujos funcionales, RBAC, HPA y *self-healing* sobre el clúster real.
